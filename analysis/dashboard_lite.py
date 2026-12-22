@@ -56,7 +56,7 @@ def dew_point_c(t, rh):
 def air_snapshot():
     rows = [r for r in read_tail(AIR) if "temp_c" in r]
     if not rows:
-        return {"last": None, "t": [], "temp": [], "rh": [], "co2": [], "pm25": []}
+        return {"last": None, "t": [], "temp": [], "rh": [], "co2": [], "pm1": [], "pm25": [], "pm10": []}
     t_end = rows[-1]["t"]
     rows = [r for r in rows if r["t"] > t_end - AIR_HISTORY_MIN * 60]
     last = dict(rows[-1])
@@ -66,7 +66,9 @@ def air_snapshot():
             "temp": [r.get("temp_c") for r in rows],
             "rh": [r.get("rh_pct") for r in rows],
             "co2": [r.get("co2_ppm") for r in rows],
-            "pm25": [r.get("pm25") for r in rows]}
+            "pm1": [r.get("pm1") for r in rows],
+            "pm25": [r.get("pm25") for r in rows],
+            "pm10": [r.get("pm10") for r in rows]}
 
 
 def snapshot():
@@ -88,8 +90,8 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bench Monitor</title>
 <style>
-:root{--bg:#fbfaf7;--card:#ffffff;--ink:#22221f;--muted:#6b6b66;--grid:#e6e4de;--line:#2a78d6;--line2:#eb6834;--warn-bg:#fff4d6;--warn:#8a5a00;}
-@media (prefers-color-scheme: dark){:root{--bg:#171715;--card:#22221f;--ink:#f1efe9;--muted:#a4a29b;--grid:#3a3934;--line:#3987e5;--line2:#d95926;--warn-bg:#3a3020;--warn:#f0c46a;}}
+:root{--bg:#fbfaf7;--card:#ffffff;--ink:#22221f;--muted:#6b6b66;--grid:#e6e4de;--line:#2a78d6;--line2:#eb6834;--warn-bg:#fff4d6;--warn:#8a5a00;--pm1:#9c3a12;--pm25:#e0642c;--pm10:#f2a77a;}
+@media (prefers-color-scheme: dark){:root{--bg:#171715;--card:#22221f;--ink:#f1efe9;--muted:#a4a29b;--grid:#3a3934;--line:#3987e5;--line2:#d95926;--warn-bg:#3a3020;--warn:#f0c46a;--pm1:#f7c09c;--pm25:#e66a32;--pm10:#9a4520;}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:16px}
@@ -105,6 +107,8 @@ h1{font-size:22px;margin:4px 0 12px}
 .chart h2{font-size:15px;margin:2px 4px 6px}
 h3{font-size:17px;margin:20px 2px 8px}
 svg{width:100%;height:180px;display:block}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted);margin:0 4px 4px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
 @media (max-width:420px){.val{font-size:22px}}
 </style></head><body><main>
 <h1>Bench monitor</h1>
@@ -138,7 +142,9 @@ svg{width:100%;height:180px;display:block}
  <div class="tile"><div class="lbl">PM10</div><div class="val" id="pm10">—</div><div class="sub">µg/m³</div></div>
  <div class="tile"><div class="lbl">Particles</div><div class="val" id="n03">—</div><div class="sub">&gt;0.3 µm per 0.1 L</div></div>
 </div>
-<div class="chart"><h2>PM2.5 (µg/m³), last 60 min</h2><svg id="c6" ></svg></div>
+<div class="chart"><h2>Particles by size (µg/m³), last 60 min</h2>
+ <div class="legend"><span><i style="background:var(--pm1)"></i>PM1</span><span><i style="background:var(--pm25)"></i>PM2.5</span><span><i style="background:var(--pm10)"></i>PM10</span></div>
+ <svg id="c6" ></svg></div>
 </div>
 </main>
 <script>
@@ -206,7 +212,38 @@ function showAir(d, css){
     $('pm10').textContent=(L.pm10!=null)?L.pm10:'—';
     $('n03').textContent=(L.n03!=null)?L.n03.toLocaleString():'—';
     $('pmcat').textContent=(L.pm25!=null)?'µg/m³ · '+pmCategory(L.pm25):'µg/m³';
-    draw($('c6'), a.t, a.pm25, css.getPropertyValue('--line2'), true);}
+    drawMulti($('c6'), a.t, [{y:a.pm10, c:css.getPropertyValue('--pm10'), n:'PM10'},
+                             {y:a.pm25, c:css.getPropertyValue('--pm25'), n:'PM2.5'},
+                             {y:a.pm1,  c:css.getPropertyValue('--pm1'),  n:'PM1'}]);}
+}
+// Several series on one axis (same units), zero-based, labelled at the right end.
+function drawMulti(svg, t, series){
+  const W=Math.max(svg.clientWidth,300),H=180,L=34,R=44,T=8,B=20;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const css=getComputedStyle(document.documentElement);
+  const grid=css.getPropertyValue('--grid'), muted=css.getPropertyValue('--muted'), ink=css.getPropertyValue('--ink');
+  const all=series.flatMap(s=>s.y.filter(v=>v!=null));
+  if(all.length<2){svg.innerHTML=`<text x="${W/2}" y="95" text-anchor="middle" fill="${muted}" font-size="14">waiting for data…</text>`;return;}
+  const t0=t[0], t1=t[t.length-1]||t0+1, ymax=Math.max(...all,1)*1.1;
+  const X=x=>L+(x-t0)/Math.max(t1-t0,1)*(W-L-R), Y=v=>H-B-(v/ymax)*(H-B-T);
+  let s='';
+  for(let k=0;k<=4;k++){const v=ymax*k/4, yy=Y(v);
+    s+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="${grid}" stroke-width="1"/>`;
+    s+=`<text x="${L-4}" y="${yy+4}" text-anchor="end" fill="${muted}" font-size="11">${ymax<20?v.toFixed(1):v.toFixed(0)}</text>`;}
+  s+=`<text x="${L}" y="${H-4}" fill="${muted}" font-size="11">${fmtTime(t0)}</text>`;
+  s+=`<text x="${W-R}" y="${H-4}" text-anchor="end" fill="${muted}" font-size="11">${fmtTime(t1)}</text>`;
+  const ends=[];
+  series.forEach(se=>{
+    let d='', pen=false, last=null;
+    t.forEach((x,i)=>{const v=se.y[i]; if(v==null){pen=false;return;}
+      d+=(pen?'L':'M')+X(x).toFixed(1)+','+Y(v).toFixed(1); pen=true; last=v;});
+    s+=`<path d="${d}" fill="none" stroke="${se.c}" stroke-width="2" stroke-linejoin="round"/>`;
+    if(last!=null) ends.push({y:Y(last), n:se.n});
+  });
+  ends.sort((a,b)=>b.y-a.y);                      // bottom first; push labels up so they don't overlap
+  ends.forEach((e,i)=>{e.y=Math.min(e.y, i?ends[i-1].y-12:H-B-2);});
+  ends.forEach(e=>{s+=`<text x="${W-R+4}" y="${e.y+4}" fill="${ink}" font-size="11">${e.n}</text>`;});
+  svg.innerHTML=s;
 }
 // US EPA PM2.5 AQI categories (2024 breakpoints). The official AQI uses 24-hour
 // averages; applied to a live reading this is only a rough guide.
