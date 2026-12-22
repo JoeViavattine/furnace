@@ -14,10 +14,33 @@ import json
 import time
 
 import board
+import digitalio
+import microcontroller
 
 INTERVAL_S = 2.0
 ALTITUDE_M = 276            # Vadnais Heights, MN - corrects the SCD-41's CO2 reading
+FAILS_BEFORE_RESET = 15     # every sensor failing this many cycles in a row (~30 s) -> reboot
 
+
+def unstick_i2c():
+    """Free a sensor left holding the data line low (e.g. after a glitch mid-transfer):
+    pulse the clock line up to 9 times until the sensor lets go - the standard I2C recovery."""
+    sda = digitalio.DigitalInOut(board.SDA)
+    sda.direction = digitalio.Direction.INPUT
+    scl = digitalio.DigitalInOut(board.SCL)
+    scl.switch_to_output(value=True, drive_mode=digitalio.DriveMode.OPEN_DRAIN)
+    for _ in range(9):
+        if sda.value:                     # line released - bus is free
+            break
+        scl.value = False
+        time.sleep(0.0001)
+        scl.value = True
+        time.sleep(0.0001)
+    scl.deinit()
+    sda.deinit()
+
+
+unstick_i2c()
 i2c = board.STEMMA_I2C()
 
 sht = scd = pm = None
@@ -45,6 +68,7 @@ print(json.dumps({"hello": "air-node", "sensors": {
     "sht45": sht is not None, "scd41": scd is not None, "pmsa003i": pm is not None}}))
 
 last_scd = {}
+fails = 0
 while True:
     row = {"ms": time.monotonic_ns() // 1_000_000}
     if sht:
@@ -73,4 +97,15 @@ while True:
         except Exception as e:
             row["pm_err"] = str(e)
     print(json.dumps(row))
+
+    # Self-recovery: if every sensor that was found is failing, the I2C bus is probably
+    # stuck. After ~30 s of that, reboot the board (the Pi's airlogger reconnects on its own).
+    found = [x for x in (sht, scd, pm) if x]
+    errs = sum(k.endswith("_err") for k in row)
+    fails = fails + 1 if found and errs == len(found) else 0
+    if fails >= FAILS_BEFORE_RESET:
+        print(json.dumps({"event": "i2c_stuck_reset"}))
+        time.sleep(0.5)
+        microcontroller.reset()
+
     time.sleep(INTERVAL_S)
