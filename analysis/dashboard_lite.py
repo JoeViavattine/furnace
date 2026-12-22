@@ -56,7 +56,7 @@ def dew_point_c(t, rh):
 def air_snapshot():
     rows = [r for r in read_tail(AIR) if "temp_c" in r]
     if not rows:
-        return {"last": None, "t": [], "temp": [], "rh": []}
+        return {"last": None, "t": [], "temp": [], "rh": [], "co2": []}
     t_end = rows[-1]["t"]
     rows = [r for r in rows if r["t"] > t_end - AIR_HISTORY_MIN * 60]
     last = dict(rows[-1])
@@ -64,7 +64,8 @@ def air_snapshot():
     return {"last": last,
             "t": [r["t"] for r in rows],
             "temp": [r.get("temp_c") for r in rows],
-            "rh": [r.get("rh_pct") for r in rows]}
+            "rh": [r.get("rh_pct") for r in rows],
+            "co2": [r.get("co2_ppm") for r in rows]}
 
 
 def snapshot():
@@ -124,6 +125,12 @@ svg{width:100%;height:180px;display:block}
 </div>
 <div class="chart"><h2>Temperature (°C), last 60 min</h2><svg id="c3" ></svg></div>
 <div class="chart"><h2>Humidity (% RH), last 60 min</h2><svg id="c4" ></svg></div>
+<div id="co2box" style="display:none">
+<div class="tiles" style="margin-top:12px">
+ <div class="tile"><div class="lbl">CO₂</div><div class="val" id="co2">—</div><div class="sub">ppm</div></div>
+</div>
+<div class="chart"><h2>CO₂ (ppm), last 60 min</h2><svg id="c5" ></svg></div>
+</div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -179,6 +186,10 @@ function showAir(d, css){
   if(age>15){w.style.display='block';w.textContent=`No new air data for ${Math.round(age)} s. Is airlogger.py running?`;} else w.style.display='none';
   draw($('c3'), a.t, a.temp, css.getPropertyValue('--line'), false);
   draw($('c4'), a.t, a.rh, css.getPropertyValue('--line2'), false);
+  const hasCo2=a.co2 && a.co2.some(v=>v!=null);   // section appears once an SCD-41 reports
+  $('co2box').style.display=hasCo2?'block':'none';
+  if(hasCo2){$('co2').textContent=(L.co2_ppm!=null)?Math.round(L.co2_ppm).toLocaleString():'—';
+    draw($('c5'), a.t, a.co2, css.getPropertyValue('--line'), false);}
 }
 tick(); setInterval(tick, 2000);
 </script></body></html>"""

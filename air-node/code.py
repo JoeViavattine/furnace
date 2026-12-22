@@ -16,6 +16,7 @@ import time
 import board
 
 INTERVAL_S = 2.0
+ALTITUDE_M = 276            # Vadnais Heights, MN - corrects the SCD-41's CO2 reading
 
 i2c = board.STEMMA_I2C()
 
@@ -29,6 +30,8 @@ except Exception:
 try:
     import adafruit_scd4x
     scd = adafruit_scd4x.SCD4X(i2c)
+    scd.stop_periodic_measurement()        # settings can only change while idle
+    scd.altitude = ALTITUDE_M              # pressure compensation for CO2
     scd.start_periodic_measurement()       # new reading every ~5 s
 except Exception:
     scd = None
