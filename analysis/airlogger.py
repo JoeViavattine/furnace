@@ -6,6 +6,8 @@ which dashboard_lite.py reads. Runs alongside logger.py (separate USB port).
     python airlogger.py              # auto-detects the KB2040
     python airlogger.py --port /dev/ttyACM1
 Ctrl+C to stop. If the board is unplugged it waits and reconnects.
+Also runs as a systemd service (systemd/furnace-air.service); there, with no
+terminal attached, it logs one status line a minute instead of a live line.
 """
 import argparse
 import json
@@ -21,6 +23,8 @@ try:
 except NameError:
     HERE = Path.cwd()
 OUT = HERE.parent / "data" / "air.jsonl"
+LIVE_LINE = sys.stdout.isatty()          # terminal: live line; service: once a minute
+STATUS_EVERY_S = 60
 
 
 def find_port():
@@ -46,6 +50,7 @@ def main():
         try:
             with serial.Serial(port, 115200, timeout=5) as ser, open(OUT, "a") as f:
                 print(f"Connected on {port}", flush=True)
+                last_status = 0.0
                 while True:
                     line = ser.readline().decode("utf-8", errors="ignore").strip()
                     if not line.startswith("{"):
@@ -62,7 +67,11 @@ def main():
                     f.write(json.dumps(row) + "\n")
                     f.flush()
                     show = "  ".join(f"{k}={v}" for k, v in row.items() if k != "t")
-                    print(f"\r{time.strftime('%H:%M:%S')}  {show}      ", end="", flush=True)
+                    if LIVE_LINE:
+                        print(f"\r{time.strftime('%H:%M:%S')}  {show}      ", end="", flush=True)
+                    elif time.time() - last_status >= STATUS_EVERY_S:
+                        print(show, flush=True)
+                        last_status = time.time()
         except serial.SerialException as e:
             print(f"\nLost the board ({e}); retrying in 5 s", flush=True)
             time.sleep(5)

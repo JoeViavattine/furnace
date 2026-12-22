@@ -1,0 +1,16 @@
+# Air station logger: reads the KB2040 and appends to ~/furnace/data/air.jsonl.
+# Install / update: see RUNBOOK.md, section "Services".
+[Unit]
+Description=Furnace project - air station logger (KB2040)
+After=local-fs.target
+RequiresMountsFor=/mnt/ssd
+
+[Service]
+User=viavattine
+WorkingDirectory=/home/viavattine/furnace/analysis
+ExecStart=/home/viavattine/furnace/.venv/bin/python -u airlogger.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

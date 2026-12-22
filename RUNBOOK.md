@@ -20,6 +20,7 @@ SHT45    ──STEMMA QT──► KB2040 (CircuitPython) ─USB─┘
 | Python environment on the Pi | `~/furnace/.venv` |
 | Logged data on the Pi | `~/furnace/data`, a link to the SSD at `/mnt/ssd/furnace-data` (not in Git) |
 | Phone dashboard | `http://10.0.0.250:8502` |
+| Always-on services (start at boot) | `furnace-air` (air logger), `furnace-dash` (dashboard): see section 2a |
 
 Secrets are not in the repo: SSH keys are in `C:\Users\joevi\.ssh\`, and the
 ntfy topic is in `~/.furnace_ntfy_topic` on the Pi.
@@ -60,7 +61,11 @@ cd analysis                              # where the scripts are
 
 ## 2. Run things (on the Pi)
 
-Each program runs in its own Pi terminal (venv on, in `~/furnace/analysis`).
+**The air logger and the dashboard run on their own as services (section 2a).**
+After a power-up, the dashboard is back on the phone within about a minute,
+with no laptop needed. Run them by hand only while the services are stopped.
+
+Everything else runs in its own Pi terminal (venv on, in `~/furnace/analysis`).
 
 - **A logger collects, the dashboard only displays.** The dashboard never talks
   to a sensor: it shows what the loggers have saved. For live air data, run
@@ -75,9 +80,9 @@ Each program runs in its own Pi terminal (venv on, in `~/furnace/analysis`).
 
 | Program | Command | Needs |
 |---|---|---|
-| Vibration logger | `python logger.py --name short_tag` | Feather plugged in |
-| Air logger | `python airlogger.py` | KB2040 plugged in |
-| Phone dashboard | `python dashboard_lite.py` | either logger running |
+| Vibration logger | `python logger.py --name short_tag` | Feather plugged in. Manual: raw data is about 1.8 GB/day |
+| Air logger | service `furnace-air` (by hand: `python airlogger.py`) | KB2040 plugged in |
+| Phone dashboard | service `furnace-dash` (by hand: `python dashboard_lite.py`) | either logger running |
 | Phone alerts (ntfy) | `python notifier.py` (`--test` sends one test alert) | logger.py running |
 
 - **Vibration logger keys:** `0` off · `1` low · `2` medium · `3` high ·
@@ -85,6 +90,35 @@ Each program runs in its own Pi terminal (venv on, in `~/furnace/analysis`).
 - **Stop anything else:** Ctrl+C.
 - **Note:** programs stop when their terminal closes or the laptop sleeps.
   For long runs, use tmux, or set up systemd services (not done yet).
+
+## 2a. Services (always-on)
+
+systemd starts these at boot and restarts them within 5 s if they crash. They
+keep running when the laptop sleeps or VS Code closes. The unit files are in
+`systemd/` in the repo.
+
+| Task | Command |
+|---|---|
+| Are they running? | `systemctl status furnace-air furnace-dash` (q to exit) |
+| Watch the air logger's messages | `journalctl -u furnace-air -f` (Ctrl+C stops watching, not the service) |
+| Last hour of messages | `journalctl -u furnace-air --since "1 hour ago"` |
+| Restart after `git pull` | `sudo systemctl restart furnace-air furnace-dash` |
+| Stop (e.g. to run one by hand) | `sudo systemctl stop furnace-air` |
+| Start again | `sudo systemctl start furnace-air` |
+| Turn off / on at boot | `sudo systemctl disable furnace-air` / `sudo systemctl enable furnace-air` |
+
+**Install (once), or after changing a file in `systemd/`:**
+```bash
+cd ~/furnace && git pull
+sudo cp systemd/furnace-air.service systemd/furnace-dash.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now furnace-air furnace-dash
+```
+First stop any copies running by hand (Ctrl+C), or the hand-run dashboard
+blocks port 8502 and two air loggers share the board's data.
+
+**Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
+unplug, move, plug in. The services start by themselves.
 
 ### Analysis (after a run)
 ```bash
@@ -115,12 +149,14 @@ explorer.
    ```
    (`git add .` only adds the **current folder and below**: run from a
    subfolder, it silently leaves other changes out.)
-4. **Pull on the Pi**, then **restart** whatever program changed (Ctrl+C,
-   then Up-arrow and Enter). A running program keeps using its old code
-   until restarted. Refresh the phone page for dashboard changes.
+4. **Pull on the Pi**, then **restart** whatever program changed. A running
+   program keeps using its old code until restarted. Refresh the phone page
+   for dashboard changes.
    ```bash
    cd ~/furnace && git pull
+   sudo systemctl restart furnace-air furnace-dash   # services
    ```
+   For a program run by hand: Ctrl+C, then Up-arrow and Enter.
 5. **Update this runbook** if a procedure changed.
 
 Notes:
@@ -188,12 +224,14 @@ Don't just pull the Pi's power. Shut it down first.
 |---|---|
 | Pushed a change but don't see it | On the Pi: `git pull`, restart the program, refresh the phone page |
 | Dashboard section missing (CO₂, particles) | Hidden until that sensor reports. Is `airlogger.py` running? Does its terminal show the value? |
-| Not sure if a program is running | `pgrep -af <name>` |
+| Not sure if a program is running | `pgrep -af <name>`; for services `systemctl status furnace-air furnace-dash` |
+| Service won't stay up | `journalctl -u furnace-air -n 50` shows its last messages and the error |
+| `Address already in use` (dashboard) | A second copy is running: the service is already serving port 8502 |
 | `'&&' is not a valid statement separator` | You're in PowerShell, not on the Pi. Run `ssh furnacehub` |
 | `No module named serial` / `numpy` | venv not active: `source ~/furnace/.venv/bin/activate` |
 | `ls /dev/ttyACM*`: no such file | Board not plugged into the Pi (or charge-only cable). Check `lsusb` |
 | logger.py can't pick a port | Run with `--port /dev/ttyACM0` (the Feather) |
-| Dashboard "No new data" warning | That logger isn't running, or its terminal closed |
+| Dashboard "No new data" warning | That logger isn't running (check the service status, or the terminal it ran in) |
 | Dashboard won't load on the phone | Phone not on home Wi-Fi, or `dashboard_lite.py` not running |
 | Streamlit dashboard stuck loading on the iPhone | Norton Safe Web's VPN breaks it. Use `dashboard_lite.py` |
 | KB2040 won't show RPI-RP2 | Charge-only cable, or BOOT not held while plugging in |

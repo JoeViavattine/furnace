@@ -1,0 +1,17 @@
+# Phone dashboard on port 8502 (home network only).
+# Install / update: see RUNBOOK.md, section "Services".
+[Unit]
+Description=Furnace project - phone dashboard (port 8502)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/mnt/ssd
+
+[Service]
+User=viavattine
+WorkingDirectory=/home/viavattine/furnace/analysis
+ExecStart=/home/viavattine/furnace/.venv/bin/python -u dashboard_lite.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
