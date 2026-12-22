@@ -73,7 +73,8 @@ except NameError:
 
 
 def find_port():
-    ports = [p for p in list_ports.comports() if p.vid in FEATHER_VIDS]
+    ports = [p for p in list_ports.comports() if p.vid in FEATHER_VIDS
+             and "KB2040" not in (p.product or "")]      # skip the air station (also Adafruit)
     if len(ports) == 1:
         return ports[0].device
     names = ", ".join(f"{p.device} ({p.description})" for p in list_ports.comports()) or "none"
