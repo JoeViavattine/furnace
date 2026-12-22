@@ -56,7 +56,7 @@ def dew_point_c(t, rh):
 def air_snapshot():
     rows = [r for r in read_tail(AIR) if "temp_c" in r]
     if not rows:
-        return {"last": None, "t": [], "temp": [], "rh": [], "co2": []}
+        return {"last": None, "t": [], "temp": [], "rh": [], "co2": [], "pm25": []}
     t_end = rows[-1]["t"]
     rows = [r for r in rows if r["t"] > t_end - AIR_HISTORY_MIN * 60]
     last = dict(rows[-1])
@@ -65,7 +65,8 @@ def air_snapshot():
             "t": [r["t"] for r in rows],
             "temp": [r.get("temp_c") for r in rows],
             "rh": [r.get("rh_pct") for r in rows],
-            "co2": [r.get("co2_ppm") for r in rows]}
+            "co2": [r.get("co2_ppm") for r in rows],
+            "pm25": [r.get("pm25") for r in rows]}
 
 
 def snapshot():
@@ -131,6 +132,14 @@ svg{width:100%;height:180px;display:block}
 </div>
 <div class="chart"><h2>CO₂ (ppm), last 60 min</h2><svg id="c5" ></svg></div>
 </div>
+<div id="pmbox" style="display:none">
+<div class="tiles" style="margin-top:12px">
+ <div class="tile"><div class="lbl">PM2.5</div><div class="val" id="pm25">—</div><div class="sub" id="pmcat">µg/m³</div></div>
+ <div class="tile"><div class="lbl">PM10</div><div class="val" id="pm10">—</div><div class="sub">µg/m³</div></div>
+ <div class="tile"><div class="lbl">Particles</div><div class="val" id="n03">—</div><div class="sub">&gt;0.3 µm per 0.1 L</div></div>
+</div>
+<div class="chart"><h2>PM2.5 (µg/m³), last 60 min</h2><svg id="c6" ></svg></div>
+</div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -190,6 +199,21 @@ function showAir(d, css){
   $('co2box').style.display=hasCo2?'block':'none';
   if(hasCo2){$('co2').textContent=(L.co2_ppm!=null)?Math.round(L.co2_ppm).toLocaleString():'—';
     draw($('c5'), a.t, a.co2, css.getPropertyValue('--line'), false);}
+  const hasPm=a.pm25 && a.pm25.some(v=>v!=null);    // section appears once a PMSA003I reports
+  $('pmbox').style.display=hasPm?'block':'none';
+  if(hasPm){
+    $('pm25').textContent=(L.pm25!=null)?L.pm25:'—';
+    $('pm10').textContent=(L.pm10!=null)?L.pm10:'—';
+    $('n03').textContent=(L.n03!=null)?L.n03.toLocaleString():'—';
+    $('pmcat').textContent=(L.pm25!=null)?'µg/m³ · '+pmCategory(L.pm25):'µg/m³';
+    draw($('c6'), a.t, a.pm25, css.getPropertyValue('--line2'), true);}
+}
+// US EPA PM2.5 AQI categories (2024 breakpoints). The official AQI uses 24-hour
+// averages; applied to a live reading this is only a rough guide.
+function pmCategory(v){
+  if(v<=9) return 'good'; if(v<=35.4) return 'moderate';
+  if(v<=55.4) return 'unhealthy (sensitive)'; if(v<=125.4) return 'unhealthy';
+  if(v<=225.4) return 'very unhealthy'; return 'hazardous';
 }
 tick(); setInterval(tick, 2000);
 </script></body></html>"""

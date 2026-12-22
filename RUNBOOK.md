@@ -34,11 +34,19 @@ password is still needed for `sudo`.
   `/home/viavattine/furnace`.
 - **PowerShell:** `ssh furnacehub`
 
-Then, in each new Pi terminal:
+Then, in each new Pi terminal (a new terminal always starts in your home
+folder `~`, with the venv off):
 ```bash
 cd ~/furnace && git pull
 source ~/furnace/.venv/bin/activate      # prompt gains (.venv)
+cd analysis                              # where the scripts are
 ```
+- **What the venv is:** `.venv` is the project's private Python, holding its
+  packages (pyserial, numpy, ...). The Pi's system Python doesn't have them, and
+  Pi OS doesn't allow `pip install` into it. `source .../activate` makes
+  `python` mean the venv's Python **in that terminal only**, until it closes.
+  (Without activating: `~/furnace/.venv/bin/python script.py`.)
+- **Where am I?** The prompt shows the folder; `pwd` prints it.
 
 ### Which terminal am I in?
 | Prompt | Machine |
@@ -52,8 +60,18 @@ source ~/furnace/.venv/bin/activate      # prompt gains (.venv)
 
 ## 2. Run things (on the Pi)
 
-Each program runs in its own Pi terminal. Activate the venv first and
-`cd ~/furnace/analysis`.
+Each program runs in its own Pi terminal (venv on, in `~/furnace/analysis`).
+
+- **A logger collects, the dashboard only displays.** The dashboard never talks
+  to a sensor: it shows what the loggers have saved. For live air data, run
+  **both** `airlogger.py` and `dashboard_lite.py`.
+- **Start order doesn't matter.** Started first, the dashboard shows the last
+  saved data with a yellow "No new data" warning until the logger starts.
+- **Keep a spare Pi terminal** open for checks, so you don't stop a running
+  program by accident.
+- **Is it already running?** `pgrep -af airlogger` (or `logger`, `dashboard`)
+  lists each running copy with its process ID. Run only one copy of each. Stop
+  an extra one with Ctrl+C in its terminal, or `kill <ID>`.
 
 | Program | Command | Needs |
 |---|---|---|
@@ -88,14 +106,18 @@ explorer.
    git status
    git diff path\to\file.py      # look at anything you didn't expect
    ```
-3. **Commit and push:**
+3. **Commit and push** (from the top-level `furnace` folder):
    ```powershell
-   git add .
+   git add -A                    # every change in the repo, from any folder
+   git status                    # check: everything intended is green
    git commit -m "Short description of the change"
    git push
    ```
-4. **Pull on the Pi**, then restart whatever program changed (Ctrl+C, then
-   run it again):
+   (`git add .` only adds the **current folder and below**: run from a
+   subfolder, it silently leaves other changes out.)
+4. **Pull on the Pi**, then **restart** whatever program changed (Ctrl+C,
+   then Up-arrow and Enter). A running program keeps using its old code
+   until restarted. Refresh the phone page for dashboard changes.
    ```bash
    cd ~/furnace && git pull
    ```
@@ -128,10 +150,12 @@ The KB2040 detects SHT45 (0x44), SCD-41 (0x62) and PMSA003I (0x12) at start-up.
 2. Daisy-chain the new sensor on the STEMMA QT cable.
 3. Plug it back in. Its key now shows up in the data and the airlogger prints
    `Sensors found: ...`.
-4. The dashboard shows CO₂ automatically once the SCD-41 reports. Other new
-   sensors need a dashboard code change (section 3).
+4. The dashboard shows the CO₂ and particle sections automatically once those
+   sensors report. A different new sensor needs a dashboard code change
+   (section 3).
 
-Check first that the PMSA003I's fan has the 5 V power it needs.
+The PMSA003I breakout has its own 5 V boost for its fan, so it runs from the
+KB2040's 3.3 V STEMMA QT port.
 
 ### Set up a new KB2040 (or reinstall CircuitPython)
 1. Hold **BOOT**, plug into the laptop, release. The **RPI-RP2** drive appears.
@@ -162,6 +186,9 @@ Don't just pull the Pi's power. Shut it down first.
 
 | Symptom | Likely cause / fix |
 |---|---|
+| Pushed a change but don't see it | On the Pi: `git pull`, restart the program, refresh the phone page |
+| Dashboard section missing (CO₂, particles) | Hidden until that sensor reports. Is `airlogger.py` running? Does its terminal show the value? |
+| Not sure if a program is running | `pgrep -af <name>` |
 | `'&&' is not a valid statement separator` | You're in PowerShell, not on the Pi. Run `ssh furnacehub` |
 | `No module named serial` / `numpy` | venv not active: `source ~/furnace/.venv/bin/activate` |
 | `ls /dev/ttyACM*`: no such file | Board not plugged into the Pi (or charge-only cable). Check `lsusb` |
