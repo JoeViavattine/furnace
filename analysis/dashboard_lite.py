@@ -8,7 +8,7 @@ Then on any device on the home Wi-Fi:  http://10.0.0.250:8502
 The page asks the Pi for the latest numbers every 2 seconds and redraws in place.
 Reads ../data/live.jsonl (logger.py), ../data/air.jsonl (airlogger.py) and
 ../data/vib.jsonl (vibmonitor.py); any of them can be running on its own.
-Never writes anything.
+Writes nothing except the SNAPSHOT request flag (the Snapshot button).
 """
 import json
 import math
@@ -23,6 +23,8 @@ except NameError:
 LIVE = HERE.parent / "data" / "live.jsonl"
 AIR = HERE.parent / "data" / "air.jsonl"
 VIB = HERE.parent / "data" / "vib.jsonl"
+SNAP_FLAG = HERE.parent / "data" / "SNAPSHOT"          # vibmonitor.py takes a 10-s snapshot when this appears
+SNAP_DIR = HERE.parent / "data" / "snapshots"
 LOAD_WINDOW_S = 600          # filter loading: median of the last 10 min at one steady setting
 PORT = 8502
 HISTORY_MIN = 10
@@ -92,10 +94,15 @@ def vib_snapshot():
             same.sort()
             load = {"pct": round(same[len(same) // 2], 0), "setting": last["setting"],
                     "t": last["t"], "n": len(same)}
+    snap = None
+    if SNAP_DIR.exists():
+        files = sorted(SNAP_DIR.glob("snap_*.bin"), key=lambda p: p.stat().st_mtime)
+        if files:
+            snap = {"name": files[-1].name, "t": files[-1].stat().st_mtime}
     return {"last": rows[-1],
             "t": [r["t"] for r in recent],
             "rpm": [r.get("rpm") for r in recent],
-            "load": load}
+            "load": load, "snap": snap, "snap_pending": SNAP_FLAG.exists()}
 
 
 def snapshot():
@@ -134,6 +141,11 @@ h1{font-size:22px;margin:4px 0 12px}
 .chart{background:var(--card);border-radius:12px;padding:10px 10px 4px;margin-top:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .chart h2{font-size:15px;margin:2px 4px 6px}
 h3{font-size:17px;margin:20px 2px 8px}
+.snaprow{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.snaprow .meta{margin:0}
+button{font:inherit;font-size:15px;padding:9px 14px;border-radius:10px;border:1px solid var(--grid);background:var(--card);color:var(--ink);cursor:pointer}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.55;cursor:default}
 svg{width:100%;height:180px;display:block}
 .legend{display:flex;gap:14px;font-size:13px;color:var(--muted);margin:0 4px 4px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
@@ -186,6 +198,7 @@ svg{width:100%;height:180px;display:block}
  <div class="tile"><div class="lbl">Filter loading</div><div class="val" id="vload">—</div><div class="sub" id="vloadsub"></div></div>
 </div>
 <div class="chart"><h2>Purifier speed (rpm), last 60 min</h2><svg id="c7" ></svg></div>
+<div class="snaprow"><button id="snapbtn" type="button">Take 10-s snapshot</button><span id="snapinfo" class="meta"></span></div>
 <div class="meta">Filter loading: 0% = new filter, 100% = the filter replaced Dec 22, 2026 (straight line between, from fan speed at the same setting).</div>
 </div>
 </main>
@@ -308,7 +321,19 @@ function showVib(d, css){
   } else { $('vload').textContent='—'; $('vloadsub').textContent='needs ~30 s at low/med/high'; }
   if(age>15){w.style.display='block';w.textContent=`No new purifier data for ${Math.round(age)} s. Is the furnace-vib service running?`;} else w.style.display='none';
   draw($('c7'), v.t, v.rpm, css.getPropertyValue('--line'), false, [d.now-3600, d.now]);
+  const si=$('snapinfo'), sb=$('snapbtn');
+  if(v.snap_pending){ si.textContent='Snapshot requested…'; sb.disabled=true; }
+  else {
+    sb.disabled=false;
+    if(v.snap){ const ago=d.now-v.snap.t;
+      si.textContent = ago<20 ? 'Saving snapshot…' : `Last: ${v.snap.name.replace('snap_','').replace('.bin','')}`; }
+    else si.textContent='No snapshots yet';
+  }
 }
+$('snapbtn').addEventListener('click', async ()=>{
+  $('snapbtn').disabled=true; $('snapinfo').textContent='Snapshot requested…';
+  try{ await fetch('/api/snapshot',{method:'POST'}); }catch(e){ $('snapinfo').textContent='Could not reach the Pi.'; }
+});
 // US EPA PM2.5 AQI categories (2024 breakpoints). The official AQI uses 24-hour
 // averages; applied to a live reading this is only a rough guide.
 function pmCategory(v){
@@ -335,6 +360,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        if self.path.startswith("/api/snapshot"):
+            SNAP_FLAG.parent.mkdir(parents=True, exist_ok=True)
+            SNAP_FLAG.touch()                  # vibmonitor.py picks this up within a second
+            body = b'{"ok": true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_error(404)
 
     def log_message(self, *args):          # keep the terminal quiet
         pass
