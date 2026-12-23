@@ -2,6 +2,7 @@
 
     python analyze.py                      # newest run in ../data
     python analyze.py ..\\data\\run_X.bin   # a specific run
+    python analyze.py ../data/snapshots/snap_X.bin   # a snapshot (no labels: one condition, "all")
 Works from the Run button or the Interactive Window too. Saves PNGs next to the data.
 
 Plots:
@@ -38,7 +39,7 @@ FMAX = None                  # e.g. 1200 to zoom plots; None = Nyquist
 
 # Fixed colour per condition (colour follows the condition, never its order)
 COLORS = {"off": "#2a78d6", "low": "#eb6834", "medium": "#1baf7a", "high": "#eda100",
-          "oscillate": "#e87ba4", "coastdown": "#6250d6", "start": "#9a9993"}
+          "oscillate": "#e87ba4", "coastdown": "#6250d6", "start": "#9a9993", "all": "#2a78d6"}
 INK, MUTED, GRID = "#2b2b29", "#6b6b66", "#e4e3df"
 
 plt.rcParams.update({"font.size": 10, "axes.edgecolor": MUTED, "axes.labelcolor": INK,
@@ -64,6 +65,8 @@ def load_labels(bin_path, n_samples):
         with open(path, newline="") as f:
             rows = [(int(r["sample_index"]), r["label"])
                     for r in csv.DictReader(f)]
+    if not rows:                                   # no labels file (e.g. a snapshot): one condition
+        return [(0, n_samples, "all")], []
     marks = [(i, l) for i, l in rows if l == "mark"]
     rows = [(i, l) for i, l in rows if l != "mark"] or [(0, "start")]
     segs = []
