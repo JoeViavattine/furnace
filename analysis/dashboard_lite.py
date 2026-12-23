@@ -6,8 +6,9 @@ live connection. On the Pi, with logger.py running in another terminal:
 Then on any device on the home Wi-Fi:  http://10.0.0.250:8502
 
 The page asks the Pi for the latest numbers every 2 seconds and redraws in place.
-Reads ../data/live.jsonl (logger.py) and ../data/air.jsonl (airlogger.py);
-either can be running on its own. Never writes anything.
+Reads ../data/live.jsonl (logger.py), ../data/air.jsonl (airlogger.py) and
+../data/vib.jsonl (vibmonitor.py); any of them can be running on its own.
+Never writes anything.
 """
 import json
 import math
@@ -21,6 +22,8 @@ except NameError:
     HERE = Path.cwd()
 LIVE = HERE.parent / "data" / "live.jsonl"
 AIR = HERE.parent / "data" / "air.jsonl"
+VIB = HERE.parent / "data" / "vib.jsonl"
+LOAD_WINDOW_S = 600          # filter loading: median of the last 10 min at one steady setting
 PORT = 8502
 HISTORY_MIN = 10
 AIR_HISTORY_MIN = 60
@@ -71,18 +74,43 @@ def air_snapshot():
             "pm10": [r.get("pm10") for r in rows]}
 
 
+def vib_snapshot():
+    rows = read_tail(VIB, max_bytes=1_500_000)          # ~3.5 h of 2-s rows; enough for 60 min + loading
+    if not rows:
+        return {"last": None, "t": [], "rpm": [], "load": None}
+    t_end = rows[-1]["t"]
+    recent = [r for r in rows if r["t"] > t_end - AIR_HISTORY_MIN * 60]
+    # Filter loading: newest reading with a loading value sets the setting; take the median of
+    # that setting's readings over the following LOAD_WINDOW_S before it (steady periods only).
+    load = None
+    with_load = [r for r in rows if r.get("load_pct") is not None]
+    if with_load:
+        last = with_load[-1]
+        same = [r["load_pct"] for r in with_load
+                if r["setting"] == last["setting"] and r["t"] > last["t"] - LOAD_WINDOW_S]
+        if len(same) >= 15:                                # at least ~30 s at that setting
+            same.sort()
+            load = {"pct": round(same[len(same) // 2], 0), "setting": last["setting"],
+                    "t": last["t"], "n": len(same)}
+    return {"last": rows[-1],
+            "t": [r["t"] for r in recent],
+            "rpm": [r.get("rpm") for r in recent],
+            "load": load}
+
+
 def snapshot():
     rows = read_tail(LIVE)
     air = air_snapshot()
+    vib = vib_snapshot()
     if not rows:
-        return {"now": time.time(), "last": None, "t": [], "speed": [], "rms": [], "air": air}
+        return {"now": time.time(), "last": None, "t": [], "speed": [], "rms": [], "air": air, "vib": vib}
     t_end = rows[-1]["t"]
     rows = [r for r in rows if r["t"] > t_end - HISTORY_MIN * 60]
     return {"now": time.time(), "last": rows[-1],
             "t": [r["t"] for r in rows],
             "speed": [r.get("speed_hz") for r in rows],
             "rms": [r.get("rms") for r in rows],
-            "air": air}
+            "air": air, "vib": vib}
 
 
 PAGE = r"""<!doctype html>
@@ -112,6 +140,8 @@ svg{width:100%;height:180px;display:block}
 @media (max-width:420px){.val{font-size:22px}}
 </style></head><body><main>
 <h1>Bench monitor</h1>
+<div id="fanbox" style="display:none">
+<h3 style="margin-top:4px">Fan (logger.py)</h3>
 <div id="warn" class="warn"></div>
 <div class="tiles">
  <div class="tile"><div class="lbl">Setting</div><div class="val" id="setting">—</div></div>
@@ -121,6 +151,7 @@ svg{width:100%;height:180px;display:block}
 <div class="meta" id="meta">connecting…</div>
 <div class="chart"><h2>Fan speed (Hz), last 10 min</h2><svg id="c1" ></svg></div>
 <div class="chart"><h2>Vibration level (m/s²)</h2><svg id="c2" ></svg></div>
+</div>
 <h3>Air</h3>
 <div id="awarn" class="warn"></div>
 <div class="tiles">
@@ -146,19 +177,31 @@ svg{width:100%;height:180px;display:block}
  <div class="legend"><span><i style="background:var(--pm1)"></i>PM1</span><span><i style="background:var(--pm25)"></i>PM2.5</span><span><i style="background:var(--pm10)"></i>PM10</span></div>
  <svg id="c6" ></svg></div>
 </div>
+<div id="vibbox" style="display:none">
+<h3>Purifier</h3>
+<div id="vwarn" class="warn"></div>
+<div class="tiles">
+ <div class="tile"><div class="lbl">Setting</div><div class="val" id="vset">—</div><div class="sub" id="vconf"></div></div>
+ <div class="tile"><div class="lbl">Fan speed</div><div class="val" id="vrpm">—</div><div class="sub">rpm</div></div>
+ <div class="tile"><div class="lbl">Filter loading</div><div class="val" id="vload">—</div><div class="sub" id="vloadsub"></div></div>
+</div>
+<div class="chart"><h2>Purifier speed (rpm), last 60 min</h2><svg id="c7" ></svg></div>
+<div class="meta">Filter loading: 0% = new filter, 100% = the filter replaced Dec 22, 2026 (straight line between, from fan speed at the same setting).</div>
+</div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 function fmtTime(t){return new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});}
-function draw(svg, t, y, color, fromZero=true){
-  const W=Math.max(svg.clientWidth,300),H=180,L=34,R=6,T=8,B=20;
+function draw(svg, t, y, color, fromZero=true, win=null){
+  const W=Math.max(svg.clientWidth,300),H=180,L=34,R=win?44:6,T=8,B=20;   // windowed charts match drawMulti's right edge
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
   const css=getComputedStyle(document.documentElement);
   const grid=css.getPropertyValue('--grid'), muted=css.getPropertyValue('--muted');
+  if(win) y=y.map((v,i)=>t[i]<win[0]?null:v);          // fixed window: hide older points
   const pts=t.map((x,i)=>[x,y[i]]).filter(p=>p[1]!==null && p[1]!==undefined);
   let s='';
-  if(pts.length<2){svg.innerHTML=`<text x="300" y="95" text-anchor="middle" fill="${muted}" font-size="14" x="${W/2}">waiting for data…</text>`;return;}
-  const t0=t[0], t1=t[t.length-1]||t0+1;
+  if(pts.length<2){svg.innerHTML=`<text x="${W/2}" y="95" text-anchor="middle" fill="${muted}" font-size="14">waiting for data…</text>`;return;}
+  const t0=win?win[0]:t[0], t1=win?win[1]:(t[t.length-1]||t0+1);
   let ymin=0, ymax=Math.max(...pts.map(p=>p[1]))*1.1||1;
   if(!fromZero){const lo=Math.min(...pts.map(p=>p[1])), hi=Math.max(...pts.map(p=>p[1]));
     const pad=Math.max((hi-lo)*0.15,0.5); ymin=lo-pad; ymax=hi+pad;}
@@ -179,7 +222,10 @@ async function tick(){
     const r=await fetch('/api/live',{cache:'no-store'}); const d=await r.json();
     const css=getComputedStyle(document.documentElement);
     showAir(d, css);
-    if(!d.last){$('warn').style.display='block';$('warn').textContent='No fan data yet. Start logger.py on the Pi.';return;}
+    showVib(d, css);
+    const fanActive = d.last && (d.now-d.last.t) < 600;   // show the fan section only while logger.py runs
+    $('fanbox').style.display = fanActive ? 'block' : 'none';
+    if(!fanActive) return;
     const L=d.last, age=d.now-L.t;
     $('setting').textContent=L.setting;
     $('speed').textContent=(L.speed_hz!=null)?L.speed_hz.toFixed(2)+' Hz':'—';
@@ -199,12 +245,13 @@ function showAir(d, css){
   $('rh').textContent=L.rh_pct.toFixed(0);
   $('dew').textContent=(L.dew_c!=null)?L.dew_c.toFixed(1)+' °C':'—'; $('dewf').textContent=(L.dew_c!=null)?f(L.dew_c):'';
   if(age>15){w.style.display='block';w.textContent=`No new air data for ${Math.round(age)} s. Is airlogger.py running?`;} else w.style.display='none';
-  draw($('c3'), a.t, a.temp, css.getPropertyValue('--line'), false);
-  draw($('c4'), a.t, a.rh, css.getPropertyValue('--line2'), false);
+  const win=[d.now-3600, d.now];                       // all 60-min charts share one time axis
+  draw($('c3'), a.t, a.temp, css.getPropertyValue('--line'), false, win);
+  draw($('c4'), a.t, a.rh, css.getPropertyValue('--line2'), false, win);
   const hasCo2=a.co2 && a.co2.some(v=>v!=null);   // section appears once an SCD-41 reports
   $('co2box').style.display=hasCo2?'block':'none';
   if(hasCo2){$('co2').textContent=(L.co2_ppm!=null)?Math.round(L.co2_ppm).toLocaleString():'—';
-    draw($('c5'), a.t, a.co2, css.getPropertyValue('--line'), false);}
+    draw($('c5'), a.t, a.co2, css.getPropertyValue('--line'), false, win);}
   const hasPm=a.pm25 && a.pm25.some(v=>v!=null);    // section appears once a PMSA003I reports
   $('pmbox').style.display=hasPm?'block':'none';
   if(hasPm){
@@ -214,19 +261,20 @@ function showAir(d, css){
     $('pmcat').textContent=(L.pm25!=null)?'µg/m³ · '+pmCategory(L.pm25):'µg/m³';
     drawMulti($('c6'), a.t, [{y:a.pm10, c:css.getPropertyValue('--pm10'), n:'PM10'},
                              {y:a.pm25, c:css.getPropertyValue('--pm25'), n:'PM2.5'},
-                             {y:a.pm1,  c:css.getPropertyValue('--pm1'),  n:'PM1'}]);}
+                             {y:a.pm1,  c:css.getPropertyValue('--pm1'),  n:'PM1'}], [d.now-3600, d.now]);}
 }
 // Several series on one axis (same units), zero-based, labelled at the right end.
-function drawMulti(svg, t, series){
+function drawMulti(svg, t, series, win=null){
   const W=Math.max(svg.clientWidth,300),H=180,L=34,R=44,T=8,B=20;
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
   const css=getComputedStyle(document.documentElement);
   const grid=css.getPropertyValue('--grid'), muted=css.getPropertyValue('--muted'), ink=css.getPropertyValue('--ink');
   const all=series.flatMap(s=>s.y.filter(v=>v!=null));
   if(all.length<2){svg.innerHTML=`<text x="${W/2}" y="95" text-anchor="middle" fill="${muted}" font-size="14">waiting for data…</text>`;return;}
-  const t0=t[0], t1=t[t.length-1]||t0+1, ymax=Math.max(...all,1)*1.1;
+  const t0=win?win[0]:t[0], t1=win?win[1]:(t[t.length-1]||t0+1), ymax=Math.max(...all,1)*1.1;
   const X=x=>L+(x-t0)/Math.max(t1-t0,1)*(W-L-R), Y=v=>H-B-(v/ymax)*(H-B-T);
   let s='';
+  t=t.slice(); series=series.map(se=>({...se, y:se.y.map((v,i)=>t[i]<t0?null:v)}));
   for(let k=0;k<=4;k++){const v=ymax*k/4, yy=Y(v);
     s+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="${grid}" stroke-width="1"/>`;
     s+=`<text x="${L-4}" y="${yy+4}" text-anchor="end" fill="${muted}" font-size="11">${ymax<20?v.toFixed(1):v.toFixed(0)}</text>`;}
@@ -244,6 +292,22 @@ function drawMulti(svg, t, series){
   ends.forEach((e,i)=>{e.y=Math.min(e.y, i?ends[i-1].y-12:H-B-2);});
   ends.forEach(e=>{s+=`<text x="${W-R+4}" y="${e.y+4}" fill="${ink}" font-size="11">${e.n}</text>`;});
   svg.innerHTML=s;
+}
+function showVib(d, css){
+  const v=d.vib, w=$('vwarn');
+  if(!v||!v.last){$('vibbox').style.display='none';return;}
+  $('vibbox').style.display='block';
+  const L=v.last, age=d.now-L.t;
+  $('vset').textContent=L.setting||'—';
+  $('vconf').textContent=(L.conf!=null)?`confidence ${L.conf.toFixed(0)} dB`:'';
+  $('vrpm').textContent=(L.rpm!=null)?Math.round(L.rpm).toLocaleString():'—';
+  if(v.load){
+    $('vload').textContent=v.load.pct.toFixed(0)+'%';
+    const mins=Math.round((d.now-v.load.t)/60);
+    $('vloadsub').textContent=`from ${v.load.setting}`+(mins>=2?` · ${mins} min ago`:'');
+  } else { $('vload').textContent='—'; $('vloadsub').textContent='needs ~30 s at low/med/high'; }
+  if(age>15){w.style.display='block';w.textContent=`No new purifier data for ${Math.round(age)} s. Is the furnace-vib service running?`;} else w.style.display='none';
+  draw($('c7'), v.t, v.rpm, css.getPropertyValue('--line'), false, [d.now-3600, d.now]);
 }
 // US EPA PM2.5 AQI categories (2024 breakpoints). The official AQI uses 24-hour
 // averages; applied to a live reading this is only a rough guide.

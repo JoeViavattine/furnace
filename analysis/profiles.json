@@ -1,0 +1,90 @@
+{
+  "_comment": "Machine profiles for vibmonitor.py. Speeds in Hz (rpm = Hz x 60). settings: lowest-to-highest speed bands [lo, hi]. loading_ref: steady speed with a new filter (0%) and with the filter replaced 2026-12-22 (100%), from the A-B-A test.",
+  "puroair240": {
+    "description": "PuroAir 240 air purifier: 11-blade fan, AC motor (open loop)",
+    "orders": [
+      1,
+      11,
+      22,
+      33
+    ],
+    "bpf_order": 11,
+    "speed_range": [
+      12.0,
+      40.0
+    ],
+    "min_score_db": 10.0,
+    "off_rms": 0.2,
+    "settings": {
+      "sleep": [
+        12.0,
+        16.2
+      ],
+      "low": [
+        16.2,
+        20.0
+      ],
+      "medium": [
+        20.0,
+        28.0
+      ],
+      "high": [
+        28.0,
+        40.0
+      ]
+    },
+    "loading_ref": {
+      "low": [
+        16.55,
+        18.66
+      ],
+      "medium": [
+        21.27,
+        24.17
+      ],
+      "high": [
+        32.45,
+        36.12
+      ]
+    }
+  },
+  "deskfan": {
+    "description": "Bench desk fan: 4 blades, 24 vanes",
+    "orders": [
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28,
+      32,
+      36,
+      40,
+      44,
+      48
+    ],
+    "bpf_order": 4,
+    "speed_range": [
+      15.0,
+      45.0
+    ],
+    "min_score_db": 12.0,
+    "off_rms": 0.15,
+    "settings": {
+      "low": [
+        24.2,
+        26.8
+      ],
+      "medium": [
+        30.1,
+        33.3
+      ],
+      "high": [
+        34.8,
+        38.4
+      ]
+    },
+    "loading_ref": {}
+  }
+}

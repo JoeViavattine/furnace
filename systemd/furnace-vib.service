@@ -1,0 +1,17 @@
+# Vibration monitor (features only + daily snapshot) on the Feather.
+# Stop it before running logger.py by hand: both need the Feather.
+# Install / update: see RUNBOOK.md, section "Services".
+[Unit]
+Description=Furnace project - vibration monitor (Feather, purifier profile)
+After=local-fs.target
+RequiresMountsFor=/mnt/ssd
+
+[Service]
+User=viavattine
+WorkingDirectory=/home/viavattine/furnace/analysis
+ExecStart=/home/viavattine/furnace/.venv/bin/python -u vibmonitor.py --profile puroair240
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

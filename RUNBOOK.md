@@ -20,7 +20,7 @@ SHT45    ──STEMMA QT──► KB2040 (CircuitPython) ─USB─┘
 | Python environment on the Pi | `~/furnace/.venv` |
 | Logged data on the Pi | `~/furnace/data`, a link to the SSD at `/mnt/ssd/furnace-data` (not in Git) |
 | Phone dashboard | `http://10.0.0.250:8502` |
-| Always-on services (start at boot) | `furnace-air` (air logger), `furnace-dash` (dashboard): see section 2a |
+| Always-on services (start at boot) | `furnace-air` (air logger), `furnace-vib` (purifier vibration), `furnace-dash` (dashboard): see section 2a |
 
 Secrets are not in the repo: SSH keys are in `C:\Users\joevi\.ssh\`, and the
 ntfy topic is in `~/.furnace_ntfy_topic` on the Pi.
@@ -61,7 +61,8 @@ cd analysis                              # where the scripts are
 
 ## 2. Run things (on the Pi)
 
-**The air logger and the dashboard run on their own as services (section 2a).**
+**The air logger, the vibration monitor and the dashboard run on their own as
+services (section 2a).**
 After a power-up, the dashboard is back on the phone within about a minute,
 with no laptop needed. Run them by hand only while the services are stopped.
 
@@ -80,7 +81,8 @@ Everything else runs in its own Pi terminal (venv on, in `~/furnace/analysis`).
 
 | Program | Command | Needs |
 |---|---|---|
-| Vibration logger | `python logger.py --name short_tag` | Feather plugged in. Manual: raw data is about 1.8 GB/day |
+| Vibration monitor | service `furnace-vib` (by hand: `python vibmonitor.py --profile puroair240`) | Feather plugged in. Features only (~1 MB/day) to `vib.jsonl` |
+| Vibration logger (experiments) | `python logger.py --name short_tag` | **Stop `furnace-vib` first** (both need the Feather). Raw data, ~1.8 GB/day |
 | Air logger | service `furnace-air` (by hand: `python airlogger.py`) | KB2040 plugged in |
 | Phone dashboard | service `furnace-dash` (by hand: `python dashboard_lite.py`) | either logger running |
 | Phone alerts (ntfy) | `python notifier.py` (`--test` sends one test alert) | logger.py running |
@@ -99,10 +101,10 @@ keep running when the laptop sleeps or VS Code closes. The unit files are in
 
 | Task | Command |
 |---|---|
-| Are they running? | `systemctl status furnace-air furnace-dash` (q to exit) |
+| Are they running? | `systemctl status furnace-air furnace-vib furnace-dash` (q to exit) |
 | Watch the air logger's messages | `journalctl -u furnace-air -f` (Ctrl+C stops watching, not the service) |
 | Last hour of messages | `journalctl -u furnace-air --since "1 hour ago"` |
-| Restart after `git pull` | `sudo systemctl restart furnace-air furnace-dash` |
+| Restart after `git pull` | `sudo systemctl restart furnace-air furnace-vib furnace-dash` |
 | Stop (e.g. to run one by hand) | `sudo systemctl stop furnace-air` |
 | Start again | `sudo systemctl start furnace-air` |
 | Turn off / on at boot | `sudo systemctl disable furnace-air` / `sudo systemctl enable furnace-air` |
@@ -110,12 +112,32 @@ keep running when the laptop sleeps or VS Code closes. The unit files are in
 **Install (once), or after changing a file in `systemd/`:**
 ```bash
 cd ~/furnace && git pull
-sudo cp systemd/furnace-air.service systemd/furnace-dash.service /etc/systemd/system/
+sudo cp systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now furnace-air furnace-dash
+sudo systemctl enable --now furnace-air furnace-vib furnace-dash
 ```
 First stop any copies running by hand (Ctrl+C), or the hand-run dashboard
 blocks port 8502 and two air loggers share the board's data.
+
+### Manual vibration experiments (logger.py)
+```bash
+sudo systemctl stop furnace-vib          # free the Feather
+python logger.py --name purifier_test    # labeled raw run, keys as usual
+sudo systemctl start furnace-vib         # back to monitoring
+```
+
+### Vibration monitor details
+- **Output:** `data/vib.jsonl`, one line every ~2 s: setting, speed (rpm),
+  confidence, RMS, motor hum (120 Hz), 1x and blade-pass amplitude, filter loading.
+- **Machine profile:** `analysis/profiles.json` (blade count, speed bands per
+  setting, filter-loading references). Purifier = `puroair240`, desk fan = `deskfan`.
+- **Filter loading** = fan speed vs the new-filter (0%) and replaced-filter
+  (100%) speeds at the same setting, from the Dec 22, 2026 A-B-A test. The
+  dashboard shows the median of the last 10 min at one setting.
+- **Snapshots:** 10 s of raw data to `data/snapshots/` daily at 03:00. For one
+  right now (e.g. during a candle test): `touch ~/furnace/data/SNAPSHOT`.
+  Snapshot files open with `analyze.py`.
+- **Test on a saved run:** `python vibmonitor.py --replay ../data/run_X.bin --out /tmp/test.jsonl`
 
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.
@@ -218,6 +240,11 @@ sudo shutdown -h now              # wait for the green LED to stop, then unplug
 ```
 Don't just pull the Pi's power. Shut it down first.
 
+**Without a computer:** press the Pi 5's **power button** (board edge, next to the
+USB-C power socket) **once, briefly**: a proper shutdown. When the LED is red
+it is off and safe to unplug. Press again to power on. Don't hold the button
+down: a long press is a forced power-off.
+
 ## 6. Troubleshooting
 
 | Symptom | Likely cause / fix |
@@ -225,7 +252,10 @@ Don't just pull the Pi's power. Shut it down first.
 | Pushed a change but don't see it | On the Pi: `git pull`, restart the program, refresh the phone page |
 | Dashboard section missing (CO₂, particles) | Hidden until that sensor reports. Is `airlogger.py` running? Does its terminal show the value? |
 | Not sure if a program is running | `pgrep -af <name>`; for services `systemctl status furnace-air furnace-dash` |
-| Service won't stay up | `journalctl -u furnace-air -n 50` shows its last messages and the error |
+| Service won't stay up | `journalctl -u furnace-air -n 50` (or `furnace-vib`, `furnace-dash`) shows its last messages and the error |
+| logger.py: "Couldn't pick the Feather's port" or garbled data | `furnace-vib` is using the Feather. `sudo systemctl stop furnace-vib` first |
+| Purifier section missing on dashboard | Hidden until `vib.jsonl` has data. Check `systemctl status furnace-vib` |
+| Filter loading shows "—" | Needs ~30 s steady at low, medium or high (no reference for sleep) |
 | `Address already in use` (dashboard) | A second copy is running: the service is already serving port 8502 |
 | `'&&' is not a valid statement separator` | You're in PowerShell, not on the Pi. Run `ssh furnacehub` |
 | `No module named serial` / `numpy` | venv not active: `source ~/furnace/.venv/bin/activate` |
