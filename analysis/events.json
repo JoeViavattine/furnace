@@ -1,0 +1,45 @@
+{
+  "_comment": "Event buttons for the dashboard's 'What's happening?' section. Edit freely: add, rename or retire events here; no code changes needed (restart furnace-dash after editing). Each tap is recorded in data/events.jsonl. auto_end_min: how long an event counts as active if nobody presses End. location.fixed = no question asked. Room names are generic on purpose (the repo is public).",
+
+  "started_choices": [
+    ["just now", 0],
+    ["~5 min ago", 5],
+    ["~15 min ago", 15],
+    ["~1 h ago", 60],
+    ["don't know", null]
+  ],
+
+  "events": [
+    {"id": "cooking", "label": "Cooking", "auto_end_min": 60,
+     "location": {"fixed": "kitchen"},
+     "checkboxes": {"key": "types", "label": "What kind? (optional)",
+                    "choices": ["boiling", "frying/searing", "oven", "toasting", "mixing batter/dough"]}},
+
+    {"id": "shower", "label": "Shower", "auto_end_min": 30,
+     "location": {"label": "Which bathroom?", "choices": ["upstairs", "downstairs"]}},
+
+    {"id": "window", "label": "Window open", "auto_end_min": 180,
+     "location": {"label": "Which room?",
+                  "choices": ["upper living room", "main bedroom", "upper office", "kitchen",
+                              "lower living room", "workout room", "lower office"]}},
+
+    {"id": "door", "label": "Door open", "auto_end_min": 15,
+     "location": {"label": "Which door?", "choices": ["front", "garage", "patio"]}},
+
+    {"id": "vacuum", "label": "Vacuuming", "auto_end_min": 30,
+     "location": {"label": "Where?",
+                  "choices": ["upper living room", "main bedroom", "upper office", "dining room", "kitchen",
+                              "lower living room", "workout room", "lower office", "several rooms"]}},
+
+    {"id": "people", "label": "People / party", "auto_end_min": 300,
+     "choice": {"key": "count", "label": "About how many?", "choices": ["a few", "~10", "20+"]},
+     "location": {"label": "Mainly where?",
+                  "choices": ["upper living room", "dining room", "kitchen", "lower living room", "spread out"]}},
+
+    {"id": "fireplace", "label": "Gas fireplace", "auto_end_min": 180,
+     "location": {"fixed": "lower living room"}},
+
+    {"id": "other", "label": "Other", "auto_end_min": 30,
+     "note": {"label": "What's happening? (e.g. candle, living room)"}}
+  ]
+}

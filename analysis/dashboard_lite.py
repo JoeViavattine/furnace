@@ -8,11 +8,14 @@ Then on any device on the home Wi-Fi:  http://10.0.0.250:8502
 The page asks the Pi for the latest numbers every 2 seconds and redraws in place.
 Reads ../data/live.jsonl (logger.py), ../data/air.jsonl (airlogger.py) and
 ../data/vib.jsonl (vibmonitor.py); any of them can be running on its own.
-Writes nothing except the SNAPSHOT request flag (the Snapshot button).
+Writes nothing except the SNAPSHOT request flag (the Snapshot button) and
+event tags from the "What's happening?" buttons (data/events.jsonl, via events.py).
 """
 import json
 import math
 import time
+
+import events
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -110,10 +113,12 @@ def snapshot():
     air = air_snapshot()
     vib = vib_snapshot()
     if not rows:
-        return {"now": time.time(), "last": None, "t": [], "speed": [], "rms": [], "air": air, "vib": vib}
+        return {"now": time.time(), "last": None, "t": [], "speed": [], "rms": [], "air": air, "vib": vib,
+                "events": events.intervals(since=time.time() - AIR_HISTORY_MIN * 60)}
     t_end = rows[-1]["t"]
     rows = [r for r in rows if r["t"] > t_end - HISTORY_MIN * 60]
-    return {"now": time.time(), "last": rows[-1],
+    evs = events.intervals(since=time.time() - AIR_HISTORY_MIN * 60)
+    return {"now": time.time(), "last": rows[-1], "events": evs,
             "t": [r["t"] for r in rows],
             "speed": [r.get("speed_hz") for r in rows],
             "rms": [r.get("rms") for r in rows],
@@ -150,6 +155,26 @@ svg{width:100%;height:180px;display:block}
 .legend{display:flex;gap:14px;font-size:13px;color:var(--muted);margin:0 4px 4px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
 @media (max-width:420px){.val{font-size:22px}}
+.evgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px}
+.evgrid button{padding:14px 10px;font-weight:600;border-radius:12px}
+.active{background:var(--card);border-radius:12px;padding:6px 12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.active:empty{display:none}
+.arow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--grid)}
+.arow:last-child{border-bottom:none}
+.arow .what{flex:1;font-size:15px}
+.arow .what small{display:block;color:var(--muted);font-size:13px}
+.arow button{padding:6px 10px;font-size:14px}
+#sheetbg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow:auto;background:var(--bg);border-radius:16px 16px 0 0;padding:16px;max-width:720px;margin:0 auto}
+#sheet h4{font-size:18px;margin:2px 0 6px}
+.q{font-size:14px;color:var(--muted);margin:14px 0 6px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opts button{padding:9px 12px}
+.opts button.on{background:var(--line);border-color:var(--line);color:#fff}
+#sheet input[type=text]{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--grid);background:var(--card);color:var(--ink)}
+.sheetbtns{display:flex;gap:10px;margin-top:18px}
+.sheetbtns button{flex:1;padding:12px}
+.sheetbtns .save{background:var(--line);border-color:var(--line);color:#fff;font-weight:600}
 </style></head><body><main>
 <h1>Bench monitor</h1>
 <div id="fanbox" style="display:none">
@@ -201,7 +226,13 @@ svg{width:100%;height:180px;display:block}
 <div class="snaprow"><button id="snapbtn" type="button">Take 10-s snapshot</button><span id="snapinfo" class="meta"></span></div>
 <div class="meta">Filter loading: 0% = new filter, 100% = the filter replaced Dec 22, 2026 (straight line between, from fan speed at the same setting).</div>
 </div>
+<h3>What's happening?</h3>
+<div class="meta" style="margin-top:-4px">Tap when you notice something. It doesn't need to be exact.</div>
+<div id="active" class="active"></div>
+<div id="evgrid" class="evgrid"></div>
+<div class="meta" id="evmsg"></div>
 </main>
+<div id="sheetbg"><div id="sheet"></div></div>
 <script>
 const $ = id => document.getElementById(id);
 function fmtTime(t){return new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});}
@@ -219,6 +250,7 @@ function draw(svg, t, y, color, fromZero=true, win=null){
   if(!fromZero){const lo=Math.min(...pts.map(p=>p[1])), hi=Math.max(...pts.map(p=>p[1]));
     const pad=Math.max((hi-lo)*0.15,0.5); ymin=lo-pad; ymax=hi+pad;}
   const X=x=>L+(x-t0)/Math.max(t1-t0,1)*(W-L-R), Y=v=>H-B-((v-ymin)/(ymax-ymin))*(H-B-T);
+  if(win) s+=bands(X,t0,t1,T,H-B);
   for(let k=0;k<=4;k++){const v=ymin+(ymax-ymin)*k/4, yy=Y(v);
     s+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="${grid}" stroke-width="1"/>`;
     s+=`<text x="${L-4}" y="${yy+4}" text-anchor="end" fill="${muted}" font-size="11">${Math.abs(ymax-ymin)<20?v.toFixed(1):v.toFixed(0)}</text>`;}
@@ -234,6 +266,7 @@ async function tick(){
   try{
     const r=await fetch('/api/live',{cache:'no-store'}); const d=await r.json();
     const css=getComputedStyle(document.documentElement);
+    EVENTS=d.events||[]; NOW=d.now; renderActive();
     showAir(d, css);
     showVib(d, css);
     const fanActive = d.last && (d.now-d.last.t) < 600;   // show the fan section only while logger.py runs
@@ -286,7 +319,7 @@ function drawMulti(svg, t, series, win=null){
   if(all.length<2){svg.innerHTML=`<text x="${W/2}" y="95" text-anchor="middle" fill="${muted}" font-size="14">waiting for data…</text>`;return;}
   const t0=win?win[0]:t[0], t1=win?win[1]:(t[t.length-1]||t0+1), ymax=Math.max(...all,1)*1.1;
   const X=x=>L+(x-t0)/Math.max(t1-t0,1)*(W-L-R), Y=v=>H-B-(v/ymax)*(H-B-T);
-  let s='';
+  let s=win?bands(X,t0,t1,T,H-B):'';
   t=t.slice(); series=series.map(se=>({...se, y:se.y.map((v,i)=>t[i]<t0?null:v)}));
   for(let k=0;k<=4;k++){const v=ymax*k/4, yy=Y(v);
     s+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="${grid}" stroke-width="1"/>`;
@@ -341,6 +374,80 @@ function pmCategory(v){
   if(v<=55.4) return 'unhealthy (sensitive)'; if(v<=125.4) return 'unhealthy';
   if(v<=225.4) return 'very unhealthy'; return 'hazardous';
 }
+// ---------- event tags ----------
+let EVENTS=[], EVCFG=null, NOW=Date.now()/1000;
+function bands(X,t0,t1,top,bot){
+  let s='', k=0;
+  for(const e of EVENTS){
+    const a=Math.max(e.start,t0), b=Math.min(e.end||NOW,t1);
+    if(b<=a) continue;
+    const x0=X(a), x1=Math.max(X(b),x0+2);
+    s+=`<rect x="${x0}" y="${top}" width="${x1-x0}" height="${bot-top}" fill="var(--line)" opacity="0.10"/>`;
+    s+=`<text x="${x0+3}" y="${top+11+12*(k++%3)}" fill="var(--muted)" font-size="10">${esc(e.label)}</text>`;  // stagger labels
+  }
+  return s;
+}
+function esc(x){return String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function ago(sec){const m=Math.round(sec/60); return m<1?'just now':(m<60?`${m} min`:`${(m/60).toFixed(1)} h`);}
+async function post(url,obj){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});return r.json();}
+function renderActive(){
+  const box=$('active'); let h='';
+  for(const e of EVENTS){
+    if(e.status!=='active' && !e.can_undo) continue;
+    const det=[e.location, ...(Object.values(e.options||{}).flat().filter(Boolean)), e.note].filter(Boolean).join(' · ');
+    const state = e.status==='active' ? `active ${ago(NOW-e.start)}` : e.status;
+    h+=`<div class="arow"><div class="what">${esc(e.label)}<small>${esc(det)}${det?' · ':''}${state}</small></div>`
+      +(e.status==='active'?`<button onclick="endEv('${e.id}')">End</button>`:'')
+      +(e.can_undo?`<button onclick="undoEv('${e.id}')">Undo</button>`:'')+`</div>`;
+  }
+  box.innerHTML=h;
+}
+async function endEv(id){await post('/api/event/end',{ref:id}); tick();}
+async function undoEv(id){await post('/api/event/undo',{ref:id}); tick();}
+async function loadEvCfg(){
+  EVCFG=await (await fetch('/api/events/config')).json();
+  $('evgrid').innerHTML=EVCFG.events.map(e=>`<button onclick="openSheet('${e.id}')">${esc(e.label)}</button>`).join('');
+}
+function optsHtml(name, choices, multi){
+  return `<div class="opts" data-name="${name}" data-multi="${multi?1:0}">`+
+    choices.map(c=>`<button type="button" data-v="${esc(typeof c==='object'?JSON.stringify(c[1]):c)}">${esc(typeof c==='object'?c[0]:c)}</button>`).join('')+`</div>`;
+}
+function openSheet(id){
+  const e=EVCFG.events.find(x=>x.id===id); if(!e) return;
+  let h=`<h4>${esc(e.label)}</h4>`;
+  h+=`<div class="q">Started</div>`+optsHtml('started', EVCFG.started_choices, false);
+  if(e.location && !e.location.fixed) h+=`<div class="q">${esc(e.location.label)}</div>`+optsHtml('location', e.location.choices, false);
+  if(e.location && e.location.fixed) h+=`<div class="q">Where: ${esc(e.location.fixed)}</div>`;
+  if(e.choice) h+=`<div class="q">${esc(e.choice.label)}</div>`+optsHtml('choice', e.choice.choices, false);
+  if(e.checkboxes) h+=`<div class="q">${esc(e.checkboxes.label)}</div>`+optsHtml('checkboxes', e.checkboxes.choices, true);
+  if(e.note) h+=`<div class="q">${esc(e.note.label)}</div><input type="text" id="evnote" maxlength="200">`;
+  h+=`<div class="sheetbtns"><button type="button" onclick="closeSheet()">Cancel</button><button type="button" class="save" onclick="saveSheet('${e.id}')">Save</button></div>`;
+  const sh=$('sheet'); sh.innerHTML=h;
+  sh.querySelectorAll('.opts').forEach(g=>{
+    const multi=g.dataset.multi==='1';
+    if(g.dataset.name==='started') g.querySelector('button').classList.add('on');   // default: just now
+    g.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      if(!multi) g.querySelectorAll('button').forEach(x=>{if(x!==b) x.classList.remove('on');});
+      b.classList.toggle('on');
+    });
+  });
+  $('sheetbg').style.display='block';
+}
+function closeSheet(){$('sheetbg').style.display='none';}
+$('sheetbg').addEventListener('click',ev=>{if(ev.target.id==='sheetbg') closeSheet();});
+function picked(name){return [...$('sheet').querySelectorAll(`.opts[data-name="${name}"] button.on`)].map(b=>b.dataset.v);}
+async function saveSheet(id){
+  const e=EVCFG.events.find(x=>x.id===id);
+  const st=picked('started')[0]; const req={event:id, started: st===undefined?0:JSON.parse(st), options:{}};
+  const loc=picked('location')[0]; if(loc) req.location=loc;
+  if(e.choice){const c=picked('choice')[0]; req.options[e.choice.key]=c||null;}
+  if(e.checkboxes) req.options[e.checkboxes.key]=picked('checkboxes');
+  if(e.note) req.note=$('evnote').value;
+  const r=await post('/api/event',req);
+  $('evmsg').textContent = r.ok ? `Saved: ${e.label}${req.location?' · '+req.location:''}` : `Not saved (${r.error||'error'})`;
+  closeSheet(); tick();
+}
+loadEvCfg();
 tick(); setInterval(tick, 2000);
 </script></body></html>"""
 
@@ -349,6 +456,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/live"):
             body, ctype = json.dumps(snapshot()).encode(), "application/json"
+        elif self.path.startswith("/api/events/config"):
+            body, ctype = json.dumps(events.load_config()).encode(), "application/json"
         elif self.path in ("/", "/index.html"):
             body, ctype = PAGE.encode(), "text/html; charset=utf-8"
         else:
@@ -361,16 +470,34 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json_reply(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 4096)
+            req = json.loads(self.rfile.read(n) or b"{}") if n else {}
+        except (ValueError, json.JSONDecodeError):
+            return self._json_reply({"ok": False, "error": "bad request"}, 400)
         if self.path.startswith("/api/snapshot"):
             SNAP_FLAG.parent.mkdir(parents=True, exist_ok=True)
             SNAP_FLAG.touch()                  # vibmonitor.py picks this up within a second
-            body = b'{"ok": true}'
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._json_reply({"ok": True})
+        elif self.path.startswith("/api/event/end"):
+            events.record_end(req.get("ref", ""))
+            self._json_reply({"ok": True})
+        elif self.path.startswith("/api/event/undo"):
+            self._json_reply({"ok": events.record_undo(req.get("ref", ""))})
+        elif self.path.startswith("/api/event"):
+            try:
+                self._json_reply({"ok": True, "row": events.record_start(req)})
+            except ValueError as e:
+                self._json_reply({"ok": False, "error": str(e)}, 400)
         else:
             self.send_error(404)
 

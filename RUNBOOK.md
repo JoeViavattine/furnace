@@ -135,9 +135,23 @@ sudo systemctl start furnace-vib         # back to monitoring
   (100%) speeds at the same setting, from the Dec 22, 2026 A-B-A test. The
   dashboard shows the median of the last 10 min at one setting.
 - **Snapshots:** 10 s of raw data to `data/snapshots/` daily at 03:00. For one
-  right now (e.g. during a candle test): `touch ~/furnace/data/SNAPSHOT`.
+  right now (e.g. during a candle test): the **Take 10-s snapshot** button in the
+  dashboard's Purifier section, or `touch ~/furnace/data/SNAPSHOT` on the Pi.
   Snapshot files open with `analyze.py`.
 - **Test on a saved run:** `python vibmonitor.py --replay ../data/run_X.bin --out /tmp/test.jsonl`
+
+### Event tags ("What's happening?" buttons)
+- At the bottom of the dashboard. Each tap = "I notice this now", with an optional
+  "started ~N min ago" and, for some events, a room or details.
+- **End** closes an event; if nobody does, it **auto-ends** after the event's
+  typical duration (marked "auto-ended"). **Undo** works for 5 min after a tap.
+- Tagged periods show as shaded bands on all 60-min charts.
+- Recorded in `data/events.jsonl` (append-only; end and undo are new lines that
+  point at the original tap).
+- **Change the buttons** (add, rename, retire, change rooms or auto-end times) in
+  `analysis/events.json`, then commit/push, pull, and
+  `sudo systemctl restart furnace-dash`. No code changes needed.
+- Room names are generic on purpose because the repo is public.
 
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.
