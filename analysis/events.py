@@ -5,6 +5,7 @@ Append-only log, data/events.jsonl. One line per tap:
           "options", "note", "auto_end_min"}
   end:   {"t", "action": "end",  "ref": <id>}
   undo:  {"t", "action": "undo", "ref": <id>}
+  update:{"t", "action": "update", "ref": <id>, "options": {...}}   e.g. party head count changes
 t is when the button was pressed; t_start is the estimated start (t minus the
 "started ~N min ago" choice; equal to t if "don't know", with started="unknown").
 Nothing is ever rewritten: an undo or end is a new line pointing at the start.
@@ -92,6 +93,24 @@ def record_end(ref):
     _append({"t": round(time.time(), 1), "action": "end", "ref": str(ref)[:16]})
 
 
+def record_update(ref, opts):
+    """Change the 'choice' option (e.g. party head count) of an active event."""
+    cfg = load_config()
+    starts = {r["id"]: r for r in _read_log() if r.get("action") == "start"}
+    r = starts.get(ref)
+    if not r:
+        return False
+    ev = next((e for e in cfg["events"] if e["id"] == r["event"]), None)
+    if not ev or "choice" not in ev:
+        return False
+    key, allowed = ev["choice"]["key"], ev["choice"]["choices"]
+    val = (opts or {}).get(key)
+    if val not in allowed:
+        return False
+    _append({"t": round(time.time(), 1), "action": "update", "ref": ref, "options": {key: val}})
+    return True
+
+
 def record_undo(ref):
     """Undo only a recent start (within UNDO_WINDOW_S of pressing it)."""
     starts = {r["id"]: r for r in _read_log() if r.get("action") == "start"}
@@ -109,6 +128,10 @@ def intervals(since, now=None):
     ended = {r["ref"]: r["t"] for r in rows if r.get("action") == "end"}
     undone = {r["ref"] for r in rows if r.get("action") == "undo"}
     labels = {e["id"]: e["label"] for e in load_config()["events"]}
+    updates = {}
+    for r in rows:
+        if r.get("action") == "update":
+            updates.setdefault(r["ref"], []).append({"t": r["t"], "options": r.get("options") or {}})
     out = []
     for r in rows:
         if r.get("action") != "start" or r["id"] in undone:
@@ -122,8 +145,12 @@ def intervals(since, now=None):
             end, how = auto_end, "auto-ended"
         if (end or now) < since:
             continue
+        opts = dict(r.get("options") or {})
+        for u in updates.get(r["id"], []):              # latest update wins
+            opts.update(u["options"])
         out.append({"id": r["id"], "event": r["event"], "label": labels.get(r["event"], r["event"]),
                     "start": r["t_start"], "pressed": r["t"], "end": end, "status": how,
-                    "location": r.get("location"), "options": r.get("options") or {},
+                    "location": r.get("location"), "options": opts,
+                    "updates": updates.get(r["id"], []),
                     "note": r.get("note"), "can_undo": now - r["t"] <= UNDO_WINDOW_S})
     return out

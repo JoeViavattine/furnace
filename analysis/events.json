@@ -32,7 +32,7 @@
                               "lower living room", "workout room", "lower office", "several rooms"]}},
 
     {"id": "people", "label": "People / party", "auto_end_min": 300,
-     "choice": {"key": "count", "label": "About how many?", "choices": ["a few", "~10", "20+"]},
+     "choice": {"key": "count", "label": "About how many?", "choices": ["~5", "~10", "~15", "20+"]},
      "location": {"label": "Mainly where?",
                   "choices": ["upper living room", "dining room", "kitchen", "lower living room", "spread out"]}},
 

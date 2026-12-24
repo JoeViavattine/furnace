@@ -397,6 +397,7 @@ function renderActive(){
     const det=[e.location, ...(Object.values(e.options||{}).flat().filter(Boolean)), e.note].filter(Boolean).join(' · ');
     const state = e.status==='active' ? `active ${ago(NOW-e.start)}` : e.status;
     h+=`<div class="arow"><div class="what">${esc(e.label)}<small>${esc(det)}${det?' · ':''}${state}</small></div>`
+      +(e.status==='active' && hasChoice(e.event)?`<button onclick="openUpdate('${e.id}')">Change</button>`:'')
       +(e.status==='active'?`<button onclick="endEv('${e.id}')">End</button>`:'')
       +(e.can_undo?`<button onclick="undoEv('${e.id}')">Undo</button>`:'')+`</div>`;
   }
@@ -412,8 +413,29 @@ function optsHtml(name, choices, multi){
   return `<div class="opts" data-name="${name}" data-multi="${multi?1:0}">`+
     choices.map(c=>`<button type="button" data-v="${esc(typeof c==='object'?JSON.stringify(c[1]):c)}">${esc(typeof c==='object'?c[0]:c)}</button>`).join('')+`</div>`;
 }
+function hasChoice(evid){const c=EVCFG&&EVCFG.events.find(x=>x.id===evid); return !!(c&&c.choice);}
+function openUpdate(ref){
+  const a=EVENTS.find(x=>x.id===ref); if(!a) return;
+  const e=EVCFG.events.find(x=>x.id===a.event);
+  let h=`<h4>${esc(e.label)}: update</h4><div class="q">${esc(e.choice.label)}</div>`+optsHtml('choice', e.choice.choices, false);
+  h+=`<div class="sheetbtns"><button type="button" onclick="closeSheet()">Cancel</button><button type="button" class="save" onclick="saveUpdate('${ref}')">Save</button></div>`;
+  const sh=$('sheet'); sh.innerHTML=h;
+  const g=sh.querySelector('.opts'), cur=a.options[e.choice.key];
+  g.querySelectorAll('button').forEach(b=>{ if(b.dataset.v===cur) b.classList.add('on');
+    b.onclick=()=>{g.querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on');}; });
+  $('sheetbg').style.display='block';
+}
+async function saveUpdate(ref){
+  const a=EVENTS.find(x=>x.id===ref), e=EVCFG.events.find(x=>x.id===a.event);
+  const v=picked('choice')[0]; if(!v){closeSheet();return;}
+  const r=await post('/api/event/update',{ref, options:{[e.choice.key]:v}});
+  $('evmsg').textContent = r.ok ? `Updated: ${e.label} · ${v}` : 'Not saved';
+  closeSheet(); tick();
+}
 function openSheet(id){
   const e=EVCFG.events.find(x=>x.id===id); if(!e) return;
+  // an event with a changeable choice (e.g. party size) that is already active: update it instead
+  if(e.choice){const act=EVENTS.find(x=>x.event===id && x.status==='active'); if(act){openUpdate(act.id); return;}}
   let h=`<h4>${esc(e.label)}</h4>`;
   h+=`<div class="q">Started</div>`+optsHtml('started', EVCFG.started_choices, false);
   if(e.location && !e.location.fixed) h+=`<div class="q">${esc(e.location.label)}</div>`+optsHtml('location', e.location.choices, false);
@@ -491,6 +513,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/event/end"):
             events.record_end(req.get("ref", ""))
             self._json_reply({"ok": True})
+        elif self.path.startswith("/api/event/update"):
+            self._json_reply({"ok": events.record_update(req.get("ref", ""), req.get("options"))})
         elif self.path.startswith("/api/event/undo"):
             self._json_reply({"ok": events.record_undo(req.get("ref", ""))})
         elif self.path.startswith("/api/event"):
