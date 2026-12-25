@@ -173,6 +173,21 @@ sudo systemctl start furnace-vib         # back to monitoring
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.
 
+### Daily review (all the data, one page)
+```bash
+cd ~/furnace/analysis && source ../.venv/bin/activate
+pip install plotly                       # once
+python review.py                         # last 24 h  -> ../data/review_<start>_24h.html
+python review.py --hours 72              # last 3 days
+python review.py --start "2026-12-24 12:00" --end "2026-12-25 12:00"
+```
+Open the `.html` in a browser: in the VS Code Remote window, right-click it in
+`data/` > **Download**, then double-click it on the laptop. Zoom by dragging,
+double-click to reset, hover for values, click legend items to hide traces. It
+loads the plotting library from the internet; add `--offline` to embed it
+(bigger file, works without internet). Names on arrival/departure lines come
+from the registry's `person` column.
+
 ### Analysis (after a run)
 ```bash
 python analyze.py                 # newest run: RMS, spectrogram, spectra
@@ -320,6 +335,7 @@ down: a long press is a forced power-off.
 | `analysis/analyze.py` | RMS over time, spectrogram and per-condition spectra for a run or snapshot; prints the strongest peaks |
 | `analysis/compare.py` | Before/after comparison around a mark (`m` key) in one run: speed and order amplitudes |
 | `analysis/campbell.py` | Campbell diagram (spectrum vs shaft speed) with a virtual tachometer, from spin-ups and coast-downs |
+| `analysis/review.py` | **The last 24 h (or any range) on one page:** stacked panels sharing one time axis (temperature/dew point, RH, CO₂, particles, purifier speed, filter loading, people on the network), with event bands and "Joe arrived / left" lines. Interactive HTML |
 
 ### Shared modules (imported by the programs above, not run directly)
 | File | What it does |
