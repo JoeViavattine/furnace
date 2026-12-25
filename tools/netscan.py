@@ -15,8 +15,10 @@ Every device ever seen gets a row, added automatically. Open it in Excel or VS
 Code and fill in the columns you care about; the scanner keeps your entries and
 only updates the automatic columns (first/last seen, last IP, hostname, times seen).
     label      e.g. "Joe's phone", "living room TV"
-    person     who it belongs to (blank for shared things)
-    type       phone, computer, tablet, watch, tv, printer, infrastructure, iot, unknown
+    person     who it belongs to (blank for shared things). Phones with the same
+               person count as ONE person (e.g. someone's personal + work phone)
+    type       phone, computer, tablet, watch, tv, streaming, game, speaker, printer,
+               iot, infrastructure, unknown   (only "phone" counts as a person)
     household  yes = ours; no = a known guest's device; blank = not decided
 Close the file in Excel before the next scan, or the scanner can't save new devices
 (it says so and retries next scan).
@@ -48,6 +50,11 @@ REG_FIELDS = ["mac", "label", "person", "type", "household",            # you fi
               "private", "first_seen", "last_seen", "last_ip", "hostname", "times_seen"]   # automatic
 USER_FIELDS = ["label", "person", "type", "household"]
 PEOPLE_TYPES = {"phone"}                          # device types that stand for a person
+THING_TYPES = {"tv", "printer", "infrastructure", "iot", "game", "speaker", "streaming"}   # never people
+TYPE_ALIASES = {"iphone": "phone", "android": "phone", "cell": "phone", "mobile": "phone",
+                "laptop": "computer", "desktop": "computer", "pc": "computer", "chromebook": "computer",
+                "ipad": "tablet", "xbox": "game", "console": "game", "router": "infrastructure",
+                "gateway": "infrastructure", "pi": "infrastructure", "smart tv": "tv"}
 WINDOWS = platform.system() == "Windows"
 MAC_RE = re.compile(r"([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}")
 
@@ -145,6 +152,11 @@ def load_registry(path):
                 if MAC_RE.fullmatch(mac):
                     reg[mac] = {k: (row.get(k) or "").strip() for k in REG_FIELDS}
                     reg[mac]["mac"] = mac
+                    # forgiving spelling: "Phone", "iPhone", "YES", "Y" all work
+                    t = reg[mac]["type"].lower()
+                    reg[mac]["type"] = TYPE_ALIASES.get(t, t)
+                    hh = reg[mac]["household"].lower()
+                    reg[mac]["household"] = {"y": "yes", "true": "yes", "n": "no", "false": "no"}.get(hh, hh)
     elif OLD_KNOWN_FILE.exists():                                     # one-time import of simple labels
         try:
             for mac, label in json.loads(OLD_KNOWN_FILE.read_text()).items():
@@ -187,7 +199,7 @@ def category(r):
     """household / guest-known / likely-guest / infrastructure / unknown-device"""
     t = (r.get("type") or "unknown").lower()
     hh = (r.get("household") or "").lower()
-    if t not in ("unknown", "") and t not in PEOPLE_TYPES and t in ("tv", "printer", "infrastructure", "iot"):
+    if t in THING_TYPES:
         return "infrastructure"
     if hh == "yes":
         return "household"
@@ -223,16 +235,21 @@ def print_report(devices, reg, history, me, new):
     cats = {}
     for r in present:
         cats.setdefault(category(r), []).append(r)
-    hh_people = sorted({r["person"] for r in cats.get("household", []) if r["type"] in PEOPLE_TYPES and r["person"]})
-    hh_phones = [r for r in cats.get("household", []) if r["type"] in PEOPLE_TYPES]
-    guests_known = [r for r in cats.get("guest-known", []) if r["type"] in PEOPLE_TYPES]
+    def people(rows):
+        """Count people, not phones: phones with the same 'person' count once (e.g. a work phone)."""
+        named = {r["person"] for r in rows if r["person"]}
+        return len(named) + sum(1 for r in rows if not r["person"]), sorted(named)
+    hh_rows = [r for r in cats.get("household", []) if r["type"] in PEOPLE_TYPES]
+    g_rows = [r for r in cats.get("guest-known", []) if r["type"] in PEOPLE_TYPES]
+    n_hh, hh_people = people(hh_rows)
+    n_gk, guest_names = people(g_rows)
     likely = cats.get("likely-guest", [])
 
     print("\nBy type:   " + "   ".join(f"{t}: {n}" for t, n in sorted(by_type.items())))
-    print(f"Household phones present: {len(hh_phones)}" + (f"  ({', '.join(hh_people)})" if hh_people else ""))
-    print(f"Likely guests: {len(guests_known) + len(likely)}"
-          + (f"  = {len(guests_known)} known guest phone(s)" if guests_known else "")
-          + (f"{' +' if guests_known else '  ='} {len(likely)} unknown private-address device(s)" if likely else ""))
+    print(f"Household people present (by phone): {n_hh}" + (f"  ({', '.join(hh_people)})" if hh_people else ""))
+    print(f"Likely guests: {n_gk + len(likely)}"
+          + (f"  = {n_gk} known ({', '.join(guest_names)})" if n_gk else "")
+          + (f"{' +' if n_gk else '  ='} {len(likely)} unknown private-address device(s)" if likely else ""))
     if cats.get("unknown-device"):
         print(f"Unidentified fixed-address devices: {len(cats['unknown-device'])} (label them in the registry)")
     if new:
