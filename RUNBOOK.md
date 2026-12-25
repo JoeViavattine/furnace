@@ -20,6 +20,7 @@ SHT45    ──STEMMA QT──► KB2040 (CircuitPython) ─USB─┘
 | Python environment on the Pi | `~/furnace/.venv` |
 | Logged data on the Pi | `~/furnace/data`, a link to the SSD at `/mnt/ssd/furnace-data` (not in Git) |
 | Phone dashboard | `http://10.0.0.250:8502` |
+| What each file does | Section 7 |
 | Always-on services (start at boot) | `furnace-air` (air logger), `furnace-vib` (purifier vibration), `furnace-dash` (dashboard), `furnace-presence` (network presence): see section 2a |
 
 Secrets are not in the repo: SSH keys are in `C:\Users\joevi\.ssh\`, and the
@@ -297,3 +298,71 @@ down: a long press is a forced power-off.
 | Streamlit dashboard stuck loading on the iPhone | Norton Safe Web's VPN breaks it. Use `dashboard_lite.py` |
 | KB2040 won't show RPI-RP2 | Charge-only cable, or BOOT not held while plugging in |
 | Edited `code.py` but nothing changed | File saved as `code (1).py`. Rename it to exactly `code.py` |
+
+## 7. What each file does
+
+### Always-on services (run by systemd; see 2a)
+| File | Service | What it does |
+|---|---|---|
+| `analysis/airlogger.py` | `furnace-air` | Reads the KB2040 air station over USB; writes temperature, RH, CO₂ and particles to `data/air.jsonl` every 2 s |
+| `analysis/vibmonitor.py` | `furnace-vib` | Reads the Feather's raw vibration stream; every 2 s writes purifier speed, setting, motor hum and filter loading to `data/vib.jsonl`; daily and on-demand raw snapshots |
+| `analysis/dashboard_lite.py` | `furnace-dash` | The phone dashboard on port 8502: reads the logs, draws the tiles and charts, runs the snapshot and "What's happening?" buttons |
+| `tools/presence.py` | `furnace-presence` | Scans the home network every 5 min; logs device counts and arrivals/departures to `data/presence*.jsonl`. Not shown on the dashboard |
+
+### Run by hand (experiments)
+| File | What it does |
+|---|---|
+| `analysis/logger.py` | Records the **raw** vibration stream (~1.8 GB/day) with keypress labels, for experiments like the A-B-A filter test. Stop `furnace-vib` first |
+| `analysis/notifier.py` | Phone alerts (ntfy) when the desk fan's setting changes. Built for the bench fan with `logger.py`; not currently in use |
+| `tools/netscan.py` | One-off or repeating network scan with a full device table (laptop or Pi); also maintains the device registry |
+
+### Analysis (after a run or snapshot)
+| File | What it does |
+|---|---|
+| `analysis/analyze.py` | RMS over time, spectrogram and per-condition spectra for a run or snapshot; prints the strongest peaks |
+| `analysis/compare.py` | Before/after comparison around a mark (`m` key) in one run: speed and order amplitudes |
+| `analysis/campbell.py` | Campbell diagram (spectrum vs shaft speed) with a virtual tachometer, from spin-ups and coast-downs |
+
+### Shared modules (imported by the programs above, not run directly)
+| File | What it does |
+|---|---|
+| `analysis/rawformat.py` | The Feather's binary packet format: parser and `.bin` file reader |
+| `analysis/features.py` | Desk-fan speed estimate and setting classifier, used by `logger.py` |
+| `analysis/events.py` | Records and reads event tags (`data/events.jsonl`) for the dashboard |
+
+### Settings you edit (no code changes needed)
+| File | What it controls |
+|---|---|
+| `analysis/profiles.json` | Machine profiles for `vibmonitor.py`: blade count, speed bands per setting, filter-loading references |
+| `analysis/events.json` | The "What's happening?" buttons: events, rooms, choices, auto-end times |
+
+### Legacy (kept for reference, not in use)
+| File | Why it's retired |
+|---|---|
+| `analysis/dashboard.py` | Original Streamlit dashboard; replaced by `dashboard_lite.py` (Streamlit breaks behind the phone's Norton VPN) |
+| `analysis/plot_summary.py` | Plots the peak-summary log from the early on-Feather FFT firmware, which was replaced by raw streaming |
+
+### Other folders
+| Path | What's there |
+|---|---|
+| `air-node/code.py` | The KB2040's CircuitPython program (copy onto the CIRCUITPY drive to update the board) |
+| `furnace-node/` | The Feather's firmware (PlatformIO; `src/main.cpp`): raw FIFO streaming at ~3.56 kHz |
+| `systemd/` | Service definitions; copy to `/etc/systemd/system/` (see 2a) |
+| `RUNBOOK.md`, `README.md` | This runbook and the project overview |
+
+### Data (on the Pi's SSD, `~/furnace/data/`, never in Git)
+| File | Written by |
+|---|---|
+| `air.jsonl` | `airlogger.py` |
+| `vib.jsonl`, `snapshots/snap_*.bin` | `vibmonitor.py` |
+| `events.jsonl` | dashboard event buttons |
+| `presence.jsonl`, `presence_events.jsonl` | `presence.py` |
+| `live.jsonl` | `logger.py` (desk-fan live feed) |
+| `run_*.bin` + `run_*_labels.csv` | `logger.py` (raw experiment runs; analysis plots are saved next to them) |
+
+### Private files outside the repo (Pi home folder; never in Git)
+| File | What it is |
+|---|---|
+| `~/.furnace_devices.csv` | Device registry for `presence.py` (the master copy; back it up to the laptop) |
+| `~/.furnace_ntfy_topic` | The secret ntfy topic for `notifier.py` |
+
