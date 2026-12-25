@@ -86,7 +86,6 @@ Everything else runs in its own Pi terminal (venv on, in `~/furnace/analysis`).
 | Vibration logger (experiments) | `python logger.py --name short_tag` | **Stop `furnace-vib` first** (both need the Feather). Raw data, ~1.8 GB/day |
 | Air logger | service `furnace-air` (by hand: `python airlogger.py`) | KB2040 plugged in |
 | Phone dashboard | service `furnace-dash` (by hand: `python dashboard_lite.py`) | either logger running |
-| Phone alerts (ntfy) | `python notifier.py` (`--test` sends one test alert) | logger.py running |
 
 - **Vibration logger keys:** `0` off · `1` low · `2` medium · `3` high ·
   `4` oscillate · `c` coastdown · `m` mark · `q` quit
@@ -313,7 +312,6 @@ down: a long press is a forced power-off.
 | File | What it does |
 |---|---|
 | `analysis/logger.py` | Records the **raw** vibration stream (~1.8 GB/day) with keypress labels, for experiments like the A-B-A filter test. Stop `furnace-vib` first |
-| `analysis/notifier.py` | Phone alerts (ntfy) when the desk fan's setting changes. Built for the bench fan with `logger.py`; not currently in use |
 | `tools/netscan.py` | One-off or repeating network scan with a full device table (laptop or Pi); also maintains the device registry |
 
 ### Analysis (after a run or snapshot)
@@ -336,11 +334,14 @@ down: a long press is a forced power-off.
 | `analysis/profiles.json` | Machine profiles for `vibmonitor.py`: blade count, speed bands per setting, filter-loading references |
 | `analysis/events.json` | The "What's happening?" buttons: events, rooms, choices, auto-end times |
 
-### Legacy (kept for reference, not in use)
+### Archived (`analysis/archive/`, kept for reference, not in use)
 | File | Why it's retired |
 |---|---|
-| `analysis/dashboard.py` | Original Streamlit dashboard; replaced by `dashboard_lite.py` (Streamlit breaks behind the phone's Norton VPN) |
-| `analysis/plot_summary.py` | Plots the peak-summary log from the early on-Feather FFT firmware, which was replaced by raw streaming |
+| `dashboard.py` | Original Streamlit dashboard; replaced by `dashboard_lite.py` (Streamlit breaks behind the phone's Norton VPN) |
+| `plot_summary.py` | Plots the peak-summary log from the early on-Feather FFT firmware, which was replaced by raw streaming |
+| `notifier.py` | ntfy phone alerts for desk-fan setting changes; the starting point for future air-quality alerts |
+
+To use one again, move it back to `analysis/` (they expect `../data` and the shared modules next to them).
 
 ### Other folders
 | Path | What's there |
@@ -364,5 +365,5 @@ down: a long press is a forced power-off.
 | File | What it is |
 |---|---|
 | `~/.furnace_devices.csv` | Device registry for `presence.py` (the master copy; back it up to the laptop) |
-| `~/.furnace_ntfy_topic` | The secret ntfy topic for `notifier.py` |
+| `~/.furnace_ntfy_topic` | The secret ntfy topic for the (archived) `notifier.py` |
 

@@ -11,7 +11,7 @@ Output (in ../data):
     run_YYYYMMDD_HHMMSS.bin          exact byte stream from the Feather (lossless)
     run_YYYYMMDD_HHMMSS_labels.csv   sample_index, host_time, label
     live.jsonl                       one line per second: time, fan speed, setting, RMS
-                                     (read by dashboard.py; shared across runs)
+                                     (read by dashboard_lite.py; shared across runs)
 """
 import argparse
 import csv
