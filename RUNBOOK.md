@@ -169,6 +169,11 @@ sudo systemctl start furnace-vib         # back to monitoring
   `scp tools\devices.csv furnacehub:.furnace_devices.csv`
 - Quick look without the service: `cd ~/furnace/tools && python presence.py --registry ~/.furnace_devices.csv --once`
 - Watch it: `journalctl -u furnace-presence -f` (one summary line per scan).
+- **Live watch + labeling:** `cd ~/furnace/tools && ../.venv/bin/python presence_watch.py`
+  scans every 30 s while open and prints `ARRIVED #3 unknown phone? 10.0.0.71 …`.
+  Label on the spot: `3 Bob` (a guest's phone), `3 Bob yes` (household),
+  `3 Bob computer`, `3 = living room TV` (a thing). `list` shows who's here; `q` quits.
+  It edits the registry only; the presence service keeps logging.
 
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.
@@ -328,6 +333,7 @@ down: a long press is a forced power-off.
 |---|---|
 | `analysis/logger.py` | Records the **raw** vibration stream (~1.8 GB/day) with keypress labels, for experiments like the A-B-A filter test. Stop `furnace-vib` first |
 | `tools/netscan.py` | One-off or repeating network scan with a full device table (laptop or Pi); also maintains the device registry |
+| `tools/presence_watch.py` | Live arrivals/departures in a Pi terminal (scan every 30 s), with on-the-spot labeling: `3 Bob` |
 
 ### Analysis (after a run or snapshot)
 | File | What it does |
