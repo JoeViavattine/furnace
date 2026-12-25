@@ -13,3 +13,6 @@ data/
 # Secrets - never commit
 **/secrets.h
 *.env
+# network scanner: device labels and scan logs stay private
+tools/devices_known.json
+tools/*.csv

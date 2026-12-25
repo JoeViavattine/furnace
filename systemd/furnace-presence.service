@@ -1,0 +1,19 @@
+# Presence logger: who/what is on the home network every 5 min.
+# Logs to data/presence.jsonl and data/presence_events.jsonl (never shown on the dashboard).
+# The device registry lives outside the repo: ~/.furnace_devices.csv
+# Install / update: see RUNBOOK.md, section "Services".
+[Unit]
+Description=Furnace project - network presence logger
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/mnt/ssd
+
+[Service]
+User=viavattine
+WorkingDirectory=/home/viavattine/furnace/tools
+ExecStart=/home/viavattine/furnace/.venv/bin/python -u presence.py --registry /home/viavattine/.furnace_devices.csv
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -20,7 +20,7 @@ SHT45    ──STEMMA QT──► KB2040 (CircuitPython) ─USB─┘
 | Python environment on the Pi | `~/furnace/.venv` |
 | Logged data on the Pi | `~/furnace/data`, a link to the SSD at `/mnt/ssd/furnace-data` (not in Git) |
 | Phone dashboard | `http://10.0.0.250:8502` |
-| Always-on services (start at boot) | `furnace-air` (air logger), `furnace-vib` (purifier vibration), `furnace-dash` (dashboard): see section 2a |
+| Always-on services (start at boot) | `furnace-air` (air logger), `furnace-vib` (purifier vibration), `furnace-dash` (dashboard), `furnace-presence` (network presence): see section 2a |
 
 Secrets are not in the repo: SSH keys are in `C:\Users\joevi\.ssh\`, and the
 ntfy topic is in `~/.furnace_ntfy_topic` on the Pi.
@@ -101,10 +101,10 @@ keep running when the laptop sleeps or VS Code closes. The unit files are in
 
 | Task | Command |
 |---|---|
-| Are they running? | `systemctl status furnace-air furnace-vib furnace-dash` (q to exit) |
+| Are they running? | `systemctl status furnace-air furnace-vib furnace-dash furnace-presence` (q to exit) |
 | Watch the air logger's messages | `journalctl -u furnace-air -f` (Ctrl+C stops watching, not the service) |
 | Last hour of messages | `journalctl -u furnace-air --since "1 hour ago"` |
-| Restart after `git pull` | `sudo systemctl restart furnace-air furnace-vib furnace-dash` |
+| Restart after `git pull` | `sudo systemctl restart furnace-air furnace-vib furnace-dash furnace-presence` |
 | Stop (e.g. to run one by hand) | `sudo systemctl stop furnace-air` |
 | Start again | `sudo systemctl start furnace-air` |
 | Turn off / on at boot | `sudo systemctl disable furnace-air` / `sudo systemctl enable furnace-air` |
@@ -114,7 +114,7 @@ keep running when the laptop sleeps or VS Code closes. The unit files are in
 cd ~/furnace && git pull
 sudo cp systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now furnace-air furnace-vib furnace-dash
+sudo systemctl enable --now furnace-air furnace-vib furnace-dash furnace-presence
 ```
 First stop any copies running by hand (Ctrl+C), or the hand-run dashboard
 blocks port 8502 and two air loggers share the board's data.
@@ -152,6 +152,23 @@ sudo systemctl start furnace-vib         # back to monitoring
   `analysis/events.json`, then commit/push, pull, and
   `sudo systemctl restart furnace-dash`. No code changes needed.
 - Room names are generic on purpose because the repo is public.
+
+### Network presence (furnace-presence)
+- Every 5 min: ping sweep + ARP table, the same method as `tools/netscan.py`.
+  Logs to `data/presence.jsonl` (counts + MACs present) and
+  `data/presence_events.jsonl` (arrive/leave). **Not shown on the dashboard.**
+- A device counts as **left** after 15 min without answering (phones nap); the
+  leave time is when it was last seen. Counts use devices seen within 15 min.
+- MACs are logged, so labels added later also apply to older data.
+- **Device registry on the Pi: `~/.furnace_devices.csv`** (outside the repo,
+  never in Git). The service adds new devices to it automatically. **That copy is
+  the master:** edit it in VS Code (Remote window: File > Open File >
+  `/home/viavattine/.furnace_devices.csv`). Back it up to the laptop now and then:
+  `scp furnacehub:.furnace_devices.csv C:\path\to\backup\` (from the laptop).
+- First-time setup copies the laptop registry to the Pi (from the laptop):
+  `scp tools\devices.csv furnacehub:.furnace_devices.csv`
+- Quick look without the service: `cd ~/furnace/tools && python presence.py --registry ~/.furnace_devices.csv --once`
+- Watch it: `journalctl -u furnace-presence -f` (one summary line per scan).
 
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.
