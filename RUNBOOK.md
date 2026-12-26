@@ -173,7 +173,13 @@ sudo systemctl start furnace-vib         # back to monitoring
   scans every 30 s while open and prints `ARRIVED #3 unknown phone? 10.0.0.71 …`.
   Label on the spot: `3 Bob` (a guest's phone), `3 Bob yes` (household),
   `3 Bob computer`, `3 = living room TV` (a thing). `list` shows who's here; `q` quits.
-  It edits the registry only; the presence service keeps logging.
+  It edits the registry only; the presence service keeps logging. It stops if
+  the SSH connection drops (laptop sleeps): run it inside `tmux` to keep it alive.
+- **After the fact:** `cd ~/furnace/tools && ../.venv/bin/python presence_log.py --since 16:00`
+  lists arrivals (grouped when they came in together) and departures from the
+  service's log, with numbers, MACs, names and hostnames. Label from that list:
+  `... presence_log.py --since 16:00 --label 5 Megan` (same window = same numbers).
+  `--all` includes household devices; `--hours 24` for a longer look back.
 
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.
@@ -334,6 +340,7 @@ down: a long press is a forced power-off.
 | `analysis/logger.py` | Records the **raw** vibration stream (~1.8 GB/day) with keypress labels, for experiments like the A-B-A filter test. Stop `furnace-vib` first |
 | `tools/netscan.py` | One-off or repeating network scan with a full device table (laptop or Pi); also maintains the device registry |
 | `tools/presence_watch.py` | Live arrivals/departures in a Pi terminal (scan every 30 s), with on-the-spot labeling: `3 Bob` |
+| `tools/presence_log.py` | Arrivals (grouped) and departures from the service's log for any time window, with labeling by number |
 
 ### Analysis (after a run or snapshot)
 | File | What it does |
