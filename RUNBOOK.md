@@ -180,6 +180,11 @@ sudo systemctl start furnace-vib         # back to monitoring
   service's log, with numbers, MACs, names and hostnames. Label from that list:
   `... presence_log.py --since 16:00 --label 5 Megan` (same window = same numbers).
   `--all` includes household devices; `--hours 24` for a longer look back.
+- **Day timeline chart:** `cd ~/furnace/tools && ../.venv/bin/python presence_chart.py`
+  makes `data/presence_<date>.html`: one row per device, bars for when it was
+  connected, midnight to midnight (default yesterday; `--date 2026-12-25`,
+  `--today`, `--no-infra`). Colored by household / known guest / likely guest /
+  unidentified / infrastructure. Download and open it like the review page.
 
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.
@@ -341,6 +346,7 @@ down: a long press is a forced power-off.
 | `tools/netscan.py` | One-off or repeating network scan with a full device table (laptop or Pi); also maintains the device registry |
 | `tools/presence_watch.py` | Live arrivals/departures in a Pi terminal (scan every 30 s), with on-the-spot labeling: `3 Bob` |
 | `tools/presence_log.py` | Arrivals (grouped) and departures from the service's log for any time window, with labeling by number |
+| `tools/presence_chart.py` | Day timeline: one row per device, bars for when it was on the network (interactive HTML) |
 
 ### Analysis (after a run or snapshot)
 | File | What it does |
@@ -387,6 +393,7 @@ To use one again, move it back to `analysis/` (they expect `../data` and the sha
 | `vib.jsonl`, `snapshots/snap_*.bin` | `vibmonitor.py` |
 | `events.jsonl` | dashboard event buttons |
 | `presence.jsonl`, `presence_events.jsonl` | `presence.py` |
+| `review_*.html`, `presence_*.html` | `review.py`, `presence_chart.py` (download to view) |
 | `live.jsonl` | `logger.py` (desk-fan live feed) |
 | `run_*.bin` + `run_*_labels.csv` | `logger.py` (raw experiment runs; analysis plots are saved next to them) |
 
