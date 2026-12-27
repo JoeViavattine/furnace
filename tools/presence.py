@@ -34,7 +34,8 @@ SCAN_LOG = DATA / "presence.jsonl"
 EVENT_LOG = DATA / "presence_events.jsonl"
 INTERVAL_MIN = 5          # scan every 5 minutes
 AWAY_MIN = 15             # missing this long = left
-REGISTRY_SAVE_MIN = 60    # refresh the registry's automatic columns at most hourly (new devices: at once)
+REGISTRY_SAVE_MIN = 60    # write the registry's automatic columns at most hourly (new devices: at once)
+AUTO_FIELDS = ["private", "first_seen", "last_seen", "last_ip", "hostname", "times_seen"]
 
 
 def append(path, row):
@@ -86,16 +87,23 @@ def main():
     here = set()              # macs currently considered present
     started = False           # first scan of a session: record who's here, but don't log fake "arrivals"
     last_reg_save = 0.0
+    pending = {}              # mac -> automatic columns not yet written (sightings between saves)
     while True:
         t0 = time.time()
-        reg = ns.load_registry(reg_path)
+        reg = ns.load_registry(reg_path)          # fresh read: picks up your edits
+        for mac, auto in pending.items():         # re-apply sightings since the last save
+            row = reg.setdefault(mac, {**{k: "" for k in ns.REG_FIELDS}, "mac": mac, "type": "unknown"})
+            row.update(auto)                      # automatic columns only; your columns untouched
         devices = ns.scan(prefix, me)
         now = time.time()
         new = ns.update_registry(reg, devices, now)
+        for d in devices.values():
+            pending[d["mac"]] = {k: reg[d["mac"]][k] for k in AUTO_FIELDS}
         if new or now - last_reg_save > REGISTRY_SAVE_MIN * 60:
             try:
                 ns.save_registry(reg_path, reg)
                 last_reg_save = now
+                pending = {}
             except OSError as e:
                 print(f"Couldn't save the registry ({e}); will retry", flush=True)
 
