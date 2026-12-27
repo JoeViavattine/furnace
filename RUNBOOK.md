@@ -183,8 +183,9 @@ sudo systemctl start furnace-vib         # back to monitoring
 - **Day timeline chart:** `cd ~/furnace/tools && ../.venv/bin/python presence_chart.py`
   makes `data/presence_<date>.html`: one row per device, bars for when it was
   connected, midnight to midnight (default yesterday; `--date 2026-12-25`,
-  `--today`, `--no-infra`). Colored by household / known guest / likely guest /
-  unidentified / infrastructure. Download and open it like the review page.
+  `--today`, `--no-infra`). Colored by household / guests (known + unknown phones) /
+  unidentified / infrastructure (incl. computers). Rows use the registry label.
+  Download and open it like the review page.
 
 **Moving the Pi:** `sudo shutdown -h now`, wait for the green LED to stop,
 unplug, move, plug in. The services start by themselves.

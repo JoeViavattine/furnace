@@ -5,8 +5,11 @@ service's per-scan log (../data/presence.jsonl) and the device registry for name
 A device counts as connected from each scan that saw it; short gaps (a phone
 napping through a scan or two, up to GAP_MIN) are bridged so a visit is one bar.
 
-Rows are grouped: household, known guests, likely guests (unknown phones),
-unidentified devices, infrastructure; within a group, by first appearance.
+Rows are grouped and colored: household (people's devices), guests (known guests'
+devices and unknown phones), unidentified (unknown fixed-address gadgets), and
+infrastructure (computers, TV, game console, printer, gateway, Pi, ...); within a
+group, by first appearance. Row names use the registry label ("Joe's watch"),
+else person + type, else "unknown phone ...ab:cd".
 
     python presence_chart.py                    # yesterday
     python presence_chart.py --date 2026-12-25
@@ -35,22 +38,34 @@ SCAN_MIN = 5            # the service's scan interval: a sighting covers the nex
 GAP_MIN = 15            # gaps up to this long are bridged (phones skip scans)
 
 # Reference palette slots 1-3 (validated as a set) + neutral grays for the background groups
-GROUPS = [  # (category, legend name, color)
+GROUPS = [  # (group, legend name, color)
     ("household", "Household", "#257de0"),
-    ("guest-known", "Known guests", "#f47230"),
-    ("likely-guest", "Likely guests (unknown phones)", "#00b894"),
-    ("unknown-device", "Unidentified devices", "#7a7a7a"),
+    ("guests", "Guests", "#f47230"),
+    ("unidentified", "Unidentified", "#7a7a7a"),
     ("infrastructure", "Infrastructure", "#c2c2c2"),
 ]
+INFRA_TYPES = ns.THING_TYPES | {"computer"}       # for this chart, computers are infrastructure
+
+
+def chart_group(r):
+    t = (r.get("type") or "unknown").lower()
+    if t in INFRA_TYPES:
+        return "infrastructure"
+    cat = ns.category(r)
+    if cat == "household":
+        return "household"
+    if cat in ("guest-known", "likely-guest"):
+        return "guests"
+    return "unidentified"
 INK, MUTED, GRID = "#191919", "#666666", "#e8e8e8"
 
 
 def device_name(mac, r):
-    if r.get("person"):
-        typ = r.get("type") or ""
-        return r["person"] + ("" if typ == "phone" else f" ({typ})" if typ else "")
     if r.get("label"):
         return r["label"]
+    if r.get("person"):
+        typ = r.get("type") or ""
+        return f"{r['person']}'s {typ}" if typ and typ != "unknown" else r["person"]
     short = mac[-8:]
     return f"unknown phone …{short}" if r.get("private") == "yes" else f"unknown device …{short}"
 
@@ -106,7 +121,7 @@ def main():
     rows = []                                     # (group index, first start, name, mac, visits, category)
     for mac, times in seen.items():
         r = reg.get(mac, {"mac": mac, "private": "yes" if ns.is_private(mac) else ""})
-        cat = ns.category(r)
+        cat = chart_group(r)
         if args.no_infra and cat == "infrastructure":
             continue
         visits = [(max(a, t0), min(b, t_end)) for a, b in intervals(sorted(times)) if b > t0 and a < t1]
