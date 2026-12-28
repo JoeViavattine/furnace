@@ -177,19 +177,26 @@ def main():
         fig.update_yaxes(title_text=ylab, row=i, col=1, gridcolor=GRID, zeroline=False,
                          title_font=dict(color=MUTED, size=11), tickfont=dict(color=MUTED, size=10))
 
+    # Bands and lines are built as plain lists and added to the layout ONCE at the end.
+    # (add_vrect/add_vline with row="all" rebuild the layout for every call and every
+    # panel, which took minutes with a couple of hundred arrivals.) One shape spanning
+    # the full figure height (yref="paper") covers all panels, since they share the x axis.
+    shapes, notes = [], []
+
     # ---- event bands across all panels, labelled in the top panel
     for k, e in enumerate(evs):
         a = datetime.fromtimestamp(max(e["start"], t0))
         b = datetime.fromtimestamp(min(e["end"] or t1, t1))
-        fig.add_vrect(x0=a, x1=b, fillcolor=BAND, line_width=0, layer="below", row="all", col=1)
+        shapes.append(dict(type="rect", xref="x", yref="paper", x0=a, x1=b, y0=0, y1=1,
+                           fillcolor=BAND, line_width=0, layer="below"))
         detail = " · ".join([x for x in [e.get("location")] +
                              [", ".join(v) if isinstance(v, list) else v for v in (e.get("options") or {}).values()] +
                              [e.get("note")] if x])
-        fig.add_annotation(x=a, y=1.0, xref="x", yref="paper", yanchor="bottom", xanchor="left",
-                           yshift=8 + 13 * (k % 3), showarrow=False, font=dict(size=10, color=INK),
-                           text=(e["note"] if e["event"] == "other" and e.get("note") else e["label"])
-                                + (" (auto-ended)" if e["status"] == "auto-ended" else ""),
-                           hovertext=detail or None)
+        notes.append(dict(x=a, y=1.0, xref="x", yref="paper", yanchor="bottom", xanchor="left",
+                          yshift=8 + 13 * (k % 3), showarrow=False, font=dict(size=10, color=INK),
+                          text=(e["note"] if e["event"] == "other" and e.get("note") else e["label"])
+                               + (" (auto-ended)" if e["status"] == "auto-ended" else ""),
+                          hovertext=detail or None))
 
     # ---- arrivals (solid) and departures (dashed)
     for p in pev:
@@ -200,12 +207,13 @@ def main():
             continue
         x = datetime.fromtimestamp(p["t"])
         named = who not in ("Guest", "Unknown device")
-        fig.add_vline(x=x, line_width=1 if named else 0.7, line_color=MARK if named else "#aaaaaa",
-                      line_dash="solid" if p["event"] == "arrive" else "dash", row="all", col=1)
+        shapes.append(dict(type="line", xref="x", yref="paper", x0=x, x1=x, y0=0, y1=1,
+                           line=dict(width=1 if named else 0.7, color=MARK if named else "#aaaaaa",
+                                     dash="solid" if p["event"] == "arrive" else "dash")))
         if named:
-            fig.add_annotation(x=x, y=0, xref="x", yref="paper", yanchor="top", textangle=-90,
-                               xanchor="right", yshift=-34, showarrow=False, font=dict(size=10, color=INK),
-                               text=f"{who} {'arrived' if p['event'] == 'arrive' else 'left'}")
+            notes.append(dict(x=x, y=0, xref="x", yref="paper", yanchor="top", textangle=-90,
+                              xanchor="right", yshift=-34, showarrow=False, font=dict(size=10, color=INK),
+                              text=f"{who} {'arrived' if p['event'] == 'arrive' else 'left'}"))
 
     start_s = datetime.fromtimestamp(t0)
     fig.update_layout(
@@ -218,6 +226,7 @@ def main():
                      spikecolor="#999999", tickfont=dict(color=MUTED, size=10))
     for a in fig.layout.annotations[:n]:                     # panel titles: left, quieter
         a.update(x=0, xanchor="left", font=dict(size=12, color=INK))
+    fig.update_layout(shapes=shapes, annotations=list(fig.layout.annotations) + notes)
 
     out = Path(args.out) if args.out else data / f"review_{start_s:%Y%m%d_%H%M}_{hours:.0f}h.html"
     fig.write_html(out, include_plotlyjs=True if args.offline else "cdn", full_html=True,
